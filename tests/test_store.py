@@ -117,5 +117,64 @@ class StoreTests(CLITestCase):
             self.assertEqual(default_path(), home / "daybook.json")
 
 
+class MigrationTests(CLITestCase):
+    def test_ordered_migrations_are_applied_and_recorded(self):
+        self.write_data(
+            {
+                "version": 1,
+                "days": {"2026-12-03": [make_task("memo", keep="yes")]},
+                "dismissed": {},
+            }
+        )
+        calls = []
+
+        def first(data):
+            calls.append("first")
+            data["days"]["2026-12-03"][0]["migrated"] = 1
+
+        def second(data):
+            calls.append("second")
+            data["days"]["2026-12-03"][0]["migrated"] = 2
+
+        with patch("daybook.store.SCHEMA_VERSION", 3), patch(
+            "daybook.store.MIGRATIONS", [(2, first), (3, second)]
+        ):
+            store = Store(self.path)
+            data = store.load()
+            self.assertEqual(calls, ["first", "second"])
+            self.assertEqual(data["version"], 3)
+            task = data["days"]["2026-12-03"][0]
+            self.assertEqual(task["migrated"], 2)
+            self.assertEqual(task["keep"], "yes")
+
+        snapshot = (
+            self.path.parent / "backups" / "daybook-2026-12-03-pre-migration.json"
+        )
+        self.assertTrue(snapshot.exists())
+        self.assertEqual(
+            json.loads(snapshot.read_text(encoding="utf-8"))["version"], 1
+        )
+
+    def test_newer_data_version_refuses_to_load_or_write(self):
+        self.write_data(
+            {
+                "version": 99,
+                "days": {"2026-12-03": [make_task("memo")]},
+                "dismissed": {},
+            }
+        )
+        before = self.path.read_bytes()
+        store = Store(self.path)
+        with self.assertRaises(StoreError) as caught:
+            store.load()
+        self.assertIn("newer Daybook", str(caught.exception))
+        self.assertEqual(self.path.read_bytes(), before)
+
+        code, _, err = self.run_cli("add", "nope")
+        self.assertEqual(code, 1)
+        self.assertIn("newer Daybook", err)
+        self.assertEqual(self.path.read_bytes(), before)
+
+
 if __name__ == "__main__":
     unittest.main()

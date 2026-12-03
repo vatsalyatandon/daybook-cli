@@ -21,7 +21,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Iterator, Optional
+from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
 try:  # pragma: no cover - exercised on Unix only
     import fcntl
@@ -30,6 +30,12 @@ except ImportError:  # pragma: no cover - Windows
 
 from .dates import today_key
 from .model import new_id
+
+SCHEMA_VERSION = 1
+
+# Ordered list of ``(target_version, upgrade_function)`` pairs.  Each upgrade
+# mutates a normalized data dict in place; unknown fields are always preserved.
+MIGRATIONS: List[Tuple[int, Callable[[Dict[str, Any]], None]]] = []
 
 
 class StoreError(Exception):
@@ -121,7 +127,11 @@ class Store:
     def __init__(self, path: Optional[Path] = None) -> None:
         self.path = Path(path).expanduser() if path else default_path()
         self.backup_dir = self.path.parent / "backups"
-        self.data: Dict[str, Any] = {"version": 1, "days": {}, "dismissed": {}}
+        self.data: Dict[str, Any] = {
+            "version": SCHEMA_VERSION,
+            "days": {},
+            "dismissed": {},
+        }
         self._lock_path = self.path.parent / ".daybook.lock"
 
     @property
@@ -130,9 +140,39 @@ class Store:
 
     # -- reading ---------------------------------------------------------
 
+    def _empty(self) -> Dict[str, Any]:
+        return {"version": SCHEMA_VERSION, "days": {}, "dismissed": {}}
+
+    def _migrate(self, data: Dict[str, Any]) -> Dict[str, Any]:
+        """Apply storage upgrades in order, after a pre-migration snapshot."""
+        current = data.get("version")
+        if not isinstance(current, int):
+            current = 1
+            data["version"] = current
+        if current > SCHEMA_VERSION:
+            raise StoreError(
+                "%s was written by a newer Daybook (data version %d; this "
+                "build supports %d). Upgrade Daybook; nothing was changed."
+                % (self.path, current, SCHEMA_VERSION)
+            )
+
+        pending = [
+            (version, upgrade)
+            for version, upgrade in MIGRATIONS
+            if current < version <= SCHEMA_VERSION
+        ]
+        if not pending:
+            return data
+
+        self.snapshot("pre-migration")
+        for version, upgrade in pending:
+            upgrade(data)
+            data["version"] = version
+        return data
+
     def load(self) -> Dict[str, Any]:
         if not self.path.exists():
-            self.data = {"version": 1, "days": {}, "dismissed": {}}
+            self.data = self._empty()
             return self.data
 
         try:
@@ -143,7 +183,7 @@ class Store:
             ) from exc
 
         if not raw.strip():
-            self.data = {"version": 1, "days": {}, "dismissed": {}}
+            self.data = self._empty()
             return self.data
 
         try:
@@ -154,7 +194,7 @@ class Store:
                 "Daily copies are in %s" % (self.path, exc.lineno, exc.colno, self.backup_dir)
             ) from exc
 
-        self.data = normalize_data(parsed)
+        self.data = self._migrate(normalize_data(parsed))
         return self.data
 
     # -- writing ---------------------------------------------------------
