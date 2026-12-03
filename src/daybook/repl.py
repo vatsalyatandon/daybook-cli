@@ -183,7 +183,11 @@ class Session:
             return
         try:
             if text.startswith("/"):
-                command, _, rest = text[1:].partition(" ")
+                parts = text[1:].split(None, 1)
+                if not parts:
+                    raise UserError("empty command. /help for commands")
+                command = parts[0]
+                rest = parts[1] if len(parts) > 1 else ""
                 self.handle_command(command.lower(), rest.strip())
             else:
                 self.run_action(actions.add(self.store, self.style, text))

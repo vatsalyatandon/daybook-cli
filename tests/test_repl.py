@@ -36,6 +36,13 @@ class SessionTests(CLITestCase):
         session.handle_line("/add /literal task")
         self.assertEqual(self.tasks()[0]["text"], "/literal task")
 
+    def test_slash_commands_accept_tabs(self):
+        session = self.make_session()
+        session.handle_line("/add\ttab added")
+        self.assertEqual(self.tasks()[0]["text"], "tab added")
+        session.handle_line("/done\t1")
+        self.assertTrue(self.tasks()[0]["done"])
+
     def test_slash_done_uses_stable_numbers(self):
         session = self.make_session()
         for text in ("a", "b", "c"):
