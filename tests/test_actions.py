@@ -280,6 +280,18 @@ class OpenTaskTests(CLITestCase):
         self.assertNotIn("carriedTo", saved["days"]["2026-12-02"][0])
         self.assertEqual([task["text"] for task in self.tasks()], ["older"])
 
+    def test_carrying_twice_does_not_create_duplicates(self):
+        self.write_data(
+            {
+                "days": {"2026-12-02": [make_task("loose", id="loose-1")]},
+                "dismissed": {},
+            }
+        )
+        self.must("carry")
+        output = self.must("carry")
+        self.assertIn("Nothing to carry", output)
+        self.assertEqual([task["text"] for task in self.tasks()], ["loose"])
+
 
 class DataCommandTests(CLITestCase):
     def test_show_is_read_only(self):
