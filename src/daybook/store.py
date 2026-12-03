@@ -258,6 +258,11 @@ class Store:
 
         try:
             raw = self.path.read_text(encoding="utf-8-sig")
+        except UnicodeDecodeError as exc:
+            raise StoreError(
+                "%s is not valid UTF-8 text. Nothing was changed. "
+                "Daily copies are in %s" % (self.path, self.backup_dir)
+            ) from exc
         except OSError as exc:
             raise StoreError(
                 "could not read %s: %s" % (self.path, exc.strerror or exc)

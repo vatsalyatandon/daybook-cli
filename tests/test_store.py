@@ -114,6 +114,19 @@ class StoreTests(CLITestCase):
         self.assertEqual(self.path.read_bytes(), before)
         self.assertFalse(self.path.parent.joinpath("backups").exists())
 
+    def test_invalid_utf8_is_reported_as_a_store_error(self):
+        self.path.write_bytes(b"\xff\xfe\x00not utf-8")
+        before = self.path.read_bytes()
+        with self.assertRaises(StoreError) as caught:
+            Store(self.path).load()
+        self.assertIn("not valid UTF-8", str(caught.exception))
+        self.assertEqual(self.path.read_bytes(), before)
+
+        code, _, err = self.run_cli("add", "nope")
+        self.assertEqual(code, 1)
+        self.assertIn("not valid UTF-8", err)
+        self.assertEqual(self.path.read_bytes(), before)
+
     def test_non_object_json_is_rejected(self):
         self.path.write_text("[1, 2, 3]", encoding="utf-8")
         with self.assertRaises(StoreError):
