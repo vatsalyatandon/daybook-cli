@@ -271,6 +271,8 @@ PYTHONPATH=src python3 -m unittest        # 106 tests, stdlib only
 PYTHONPATH=src python3 -m daybook --help
 ```
 
+Packaging and release steps are in [RELEASING.md](RELEASING.md).
+
 Layout:
 
 ```
