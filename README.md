@@ -57,6 +57,13 @@ Bye.
 
 Requires Python 3.9 or later. There are no third-party dependencies.
 
+**Get the code:**
+
+```bash
+git clone https://github.com/vatsalyatandon/daybook-cli.git
+cd daybook-cli
+```
+
 **Run it from this checkout, no install:**
 
 ```bash
