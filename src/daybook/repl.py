@@ -47,6 +47,7 @@ COMMANDS = [
     "/show",
     "/today",
     "/undone",
+    "/undo",
     "/wipe",
 ]
 
@@ -58,6 +59,7 @@ HELP = [
     ("  /undone 2", "untick"),
     ("  /edit 2 new text", "rename"),
     ("  /rm 2", "delete"),
+    ("  /undo", "revert the last change"),
     ("  /carry [c1 c2]", "bring unfinished tasks forward"),
     ("  /dismiss", "skip the carryover offer"),
     ("Views", None),
@@ -223,10 +225,13 @@ class Session:
                 actions.set_done(self.store, self.style, rest.split(), True)
             )
 
-        elif command in ("undone", "undo", "u"):
+        elif command in ("undone", "u"):
             self.run_action(
                 actions.set_done(self.store, self.style, rest.split(), False)
             )
+
+        elif command == "undo":
+            self.run_action(actions.undo(self.store, self.style))
 
         elif command in ("edit", "e"):
             parts = rest.split(None, 1)

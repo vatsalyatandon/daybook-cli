@@ -17,6 +17,7 @@ exports readable by the app.
 from __future__ import annotations
 
 import contextlib
+import copy
 import json
 import os
 import tempfile
@@ -32,6 +33,7 @@ from .dates import today_key
 from .model import new_id
 
 SCHEMA_VERSION = 1
+UNDO_DEPTH = 20
 
 # Ordered list of ``(target_version, upgrade_function)`` pairs.  Each upgrade
 # mutates a normalized data dict in place; unknown fields are always preserved.
@@ -138,6 +140,10 @@ class Store:
     def history_path(self) -> Path:
         return self.path.parent / "history"
 
+    @property
+    def undo_path(self) -> Path:
+        return self.path.parent / "undo.json"
+
     # -- reading ---------------------------------------------------------
 
     def _empty(self) -> Dict[str, Any]:
@@ -203,12 +209,26 @@ class Store:
             self._save_unlocked()
 
     @contextlib.contextmanager
-    def edit(self) -> Iterator[Dict[str, Any]]:
-        """Load, mutate and save while holding the exclusive lock."""
+    def edit(self, label: str = "") -> Iterator[Dict[str, Any]]:
+        """Load, mutate and save while holding the exclusive lock.
+
+        When ``label`` is given, the pre-change data is pushed onto the undo
+        stack, but only if the edit actually changes something.
+        """
         with self._lock():
             self.load()
+            before = self._serialize(self.data)
+            previous = copy.deepcopy(self.data)
             yield self.data
+            if self._serialize(self.data) == before:
+                return
             self._save_unlocked()
+            if label:
+                self._push_undo(previous, label)
+
+    @staticmethod
+    def _serialize(data: Dict[str, Any]) -> str:
+        return json.dumps(data, ensure_ascii=False, separators=(",", ":"))
 
     def _save_unlocked(self) -> None:
         text = json.dumps(self.data, ensure_ascii=False, separators=(",", ":"))
@@ -228,6 +248,54 @@ class Store:
         except OSError:
             # Backups are best effort.
             pass
+
+    # -- undo ------------------------------------------------------------
+
+    def _read_undo(self) -> List[Dict[str, Any]]:
+        try:
+            raw = self.undo_path.read_text(encoding="utf-8-sig")
+            parsed = json.loads(raw)
+        except (OSError, ValueError):
+            return []
+        entries = parsed.get("entries") if isinstance(parsed, dict) else None
+        if not isinstance(entries, list):
+            return []
+        return [entry for entry in entries if isinstance(entry, dict)]
+
+    def _write_undo(self, entries: List[Dict[str, Any]]) -> None:
+        try:
+            _write_atomic(
+                self.undo_path,
+                json.dumps({"entries": entries}, ensure_ascii=False, separators=(",", ":")),
+            )
+        except OSError:
+            pass
+
+    def _push_undo(self, data: Dict[str, Any], label: str) -> None:
+        entries = self._read_undo()
+        entries.append({"label": label, "data": data})
+        self._write_undo(entries[-UNDO_DEPTH:])
+
+    def undo(self) -> Optional[str]:
+        """Revert the most recent recorded change and return its label."""
+        with self._lock():
+            self.load()
+            entries = self._read_undo()
+            while entries and not isinstance(entries[-1].get("data"), dict):
+                entries.pop()
+            if not entries:
+                self._write_undo(entries)
+                return None
+
+            entry = entries.pop()
+            try:
+                self.data = self._migrate(normalize_data(entry["data"]))
+            except StoreError:
+                raise
+            self._save_unlocked()
+            self._write_undo(entries)
+            label = entry.get("label")
+            return str(label) if label else "change"
 
     def _prune_backups(self) -> None:
         try:

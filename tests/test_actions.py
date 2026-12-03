@@ -217,6 +217,90 @@ class CarryTests(CLITestCase):
         self.assertEqual(self.path.read_bytes(), before)
 
 
+class UndoTests(CLITestCase):
+    def test_undo_add(self):
+        self.must("add", "temporary")
+        output = self.must("undo")
+        self.assertIn("Undid add", output)
+        self.assertEqual(self.data()["days"], {})
+
+    def test_undo_rm_restores_the_task(self):
+        self.must("add", "a")
+        self.must("add", "b")
+        self.must("rm", "1")
+        self.must("undo")
+        self.assertEqual([task["text"] for task in self.tasks()], ["a", "b"])
+
+    def test_undo_wipe(self):
+        self.must("add", "important")
+        self.must("clear", "--yes")
+        self.must("undo")
+        self.assertEqual([task["text"] for task in self.tasks()], ["important"])
+
+    def test_undo_carry_removes_the_copy_and_the_marker(self):
+        self.write_data(
+            {
+                "days": {"2026-12-02": [make_task("loose", id="loose-1")]},
+                "dismissed": {},
+            }
+        )
+        self.must("carry")
+        self.must("undo")
+        self.assertEqual(self.tasks(), [])
+        self.assertNotIn("carriedTo", self.data()["days"]["2026-12-02"][0])
+
+    def test_undo_import(self):
+        self.must("add", "keep")
+        source = self.dir / "incoming.json"
+        source.write_text(
+            json.dumps(
+                {
+                    "days": {"2026-12-02": [make_task("new", id="new-1")]},
+                    "dismissed": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.must("import", source)
+        self.assertEqual(
+            [task["text"] for task in self.data()["days"]["2026-12-02"]],
+            ["new"],
+        )
+        self.must("undo")
+        self.assertNotIn("2026-12-02", self.data()["days"])
+
+    def test_undo_restore(self):
+        self.must("add", "current")
+        source = self.dir / "restore.json"
+        source.write_text(
+            json.dumps(
+                {
+                    "days": {"2026-12-01": [make_task("restored", id="restored-1")]},
+                    "dismissed": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.must("restore", source, "--yes")
+        self.must("undo")
+        self.assertEqual([task["text"] for task in self.tasks()], ["current"])
+
+    def test_undo_is_at_least_ten_levels_deep(self):
+        for index in range(12):
+            self.must("add", "task %d" % index)
+        for _ in range(12):
+            self.must("undo")
+        self.assertEqual(self.data()["days"], {})
+        code, _, err = self.run_cli("undo")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing to undo", err)
+
+    def test_undo_with_no_history_is_a_clear_error(self):
+        code, _, err = self.run_cli("undo")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing to undo", err)
+
+
 class OpenTaskTests(CLITestCase):
     def write_mixed_history(self):
         self.write_data(

@@ -136,7 +136,7 @@ def add(
         raise UserError("task text is empty")
 
     today = today_key()
-    with store.edit() as data:
+    with store.edit(label="add") as data:
         task = {
             "id": new_id(),
             "text": text,
@@ -167,7 +167,7 @@ def set_done(
 
     today = today_key()
     marks = glyphs(style)
-    with store.edit() as data:
+    with store.edit(label="done" if done else "undone") as data:
         tasks = day_tasks(data, today)
         if not tasks:
             raise UserError("there are no tasks today")
@@ -203,7 +203,7 @@ def edit(store: Store, style: Style, ref: str, text: str) -> Result:
         raise UserError("new task text is empty")
 
     today = today_key()
-    with store.edit() as data:
+    with store.edit(label="edit") as data:
         tasks = day_tasks(data, today)
         if not tasks:
             raise UserError("there are no tasks today")
@@ -221,7 +221,7 @@ def remove(store: Store, style: Style, refs: List[str]) -> Result:
         raise UserError("give at least one task number")
 
     today = today_key()
-    with store.edit() as data:
+    with store.edit(label="rm") as data:
         tasks = day_tasks(data, today)
         if not tasks:
             raise UserError("there are no tasks today")
@@ -291,7 +291,7 @@ def carry(
     else:
         selected = _collect_open_refs(groups, source, refs)
 
-    with store.edit() as data:
+    with store.edit(label="carry") as data:
         waiting = {}
         for day, tasks in open_groups(data, today):
             for task in tasks:
@@ -351,7 +351,7 @@ def dismiss(store: Store, style: Style) -> Result:
         )
 
     previous, candidates = source
-    with store.edit() as data:
+    with store.edit(label="dismiss") as data:
         dismiss_carry(data, today, previous)
 
     return Result(
@@ -369,7 +369,7 @@ def dismiss(store: Store, style: Style) -> Result:
 
 def wipe(store: Store, style: Style) -> Result:
     snapshot = store.snapshot("pre-wipe")
-    with store.edit() as data:
+    with store.edit(label="wipe") as data:
         data["days"] = {}
         data["dismissed"] = {}
 
@@ -378,3 +378,10 @@ def wipe(store: Store, style: Style) -> Result:
         lines.append(style.s("Backup before wipe: %s" % snapshot, fg="muted"))
     lines.append(style.s("Backups remain in %s" % store.backup_dir, fg="muted"))
     return Result(lines, changed=True)
+
+
+def undo(store: Store, style: Style) -> Result:
+    label = store.undo()
+    if not label:
+        raise UserError("nothing to undo")
+    return Result([style.s("Undid %s." % label, fg="muted")], changed=True)

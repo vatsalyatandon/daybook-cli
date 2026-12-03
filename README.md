@@ -106,7 +106,8 @@ so you can keep working without re-reading the list.
 | `<text>` | Add a task and print its number |
 | `/add <text>` | Add text that starts with `/` |
 | `/done 1 3` | Tick tasks by number or `#id` |
-| `/undone 2` | Untick |
+| `/undone 2` | Untick (`/u` is a shortcut) |
+| `/undo` | Revert the last change, including rm, carry, import, restore and wipe |
 | `/edit 2 new text` | Rename |
 | `/rm 2` | Delete |
 | `/carry` / `/carry c1 c2` | Bring unfinished tasks from the last logged day |
@@ -115,6 +116,10 @@ so you can keep working without re-reading the list.
 
 Carried tasks are tagged (`carried over`, `carried 2×`) and the original is
 marked as moved, so `/insights` can surface the ones that keep slipping.
+
+`/undo` reverts the last change — add, tick, edit, rm, carry, import, restore or
+wipe. To untick a task, use `/undone` (or `/u`). Up to 20 changes are kept in
+`~/.daybook/undo.json`.
 
 ### Views
 
@@ -150,6 +155,7 @@ print inline without ending the session.
 | --- | --- |
 | Your log | `~/.daybook/daybook.json` |
 | Daily backups (last 30) | `~/.daybook/backups/` |
+| Undo history (last 20 changes) | `~/.daybook/undo.json` |
 | Session input history | `~/.daybook/history` |
 
 - Writes are atomic and private (`0600`), with a lock for safety.
@@ -214,6 +220,7 @@ waiting for input, so pipes and cron jobs are safe.
 | `daybook add "text"` | Add a task (`-d` for already done) |
 | `daybook done 1 3` | Tick by number or `#id` |
 | `daybook undone 2` | Untick |
+| `daybook undo` | Revert the last change (up to 20 levels) |
 | `daybook edit 2 "new text"` | Rename |
 | `daybook rm 2` | Delete (`del`, `delete`) |
 | `daybook carry` | Bring all leftovers forward (`--list` to preview, `#id` from `open`) |

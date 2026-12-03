@@ -58,6 +58,20 @@ class SessionTests(CLITestCase):
         self.assertEqual(self.tasks(), [])
         self.assertIn("No tasks today", self.out())
 
+    def test_slash_undo_reverts_the_last_change(self):
+        session = self.make_session()
+        session.handle_line("temporary")
+        session.handle_line("/undo")
+        self.assertEqual(self.tasks(), [])
+        self.assertIn("Undid add", self.out())
+
+    def test_slash_undone_still_untick(self):
+        session = self.make_session()
+        session.handle_line("task")
+        session.handle_line("/done 1")
+        session.handle_line("/undone 1")
+        self.assertFalse(self.tasks()[0]["done"])
+
     def test_unknown_command_is_reported(self):
         session = self.make_session()
         session.handle_line("/nope")
