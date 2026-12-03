@@ -1,0 +1,199 @@
+import unittest
+
+from daybook.render import (
+    Style,
+    render_history,
+    render_insights,
+    render_search,
+    render_show,
+    render_today,
+)
+from daybook.stats import search
+
+from tests.support import make_task
+
+TODAY = "2026-12-03"
+
+
+def plain_style():
+    return Style(color=False, ascii=True)
+
+
+class TodayViewTests(unittest.TestCase):
+    def test_empty_day_has_a_hint(self):
+        output = render_today({"days": {}, "dismissed": {}}, TODAY, plain_style())
+        self.assertIn("Thursday, December 3, 2026", output)
+        self.assertIn("Nothing logged yet", output)
+        self.assertIn('daybook add "what needs doing today?"', output)
+
+    def test_open_and_done_sections(self):
+        data = {
+            "days": {
+                TODAY: [
+                    make_task("memo", id="memo-1"),
+                    make_task("shipped", done=True, id="shipped-1"),
+                ]
+            },
+            "dismissed": {},
+        }
+        output = render_today(data, TODAY, plain_style())
+        self.assertIn("1 of 2 done", output)
+        self.assertIn("[ ]  memo", output)
+        self.assertIn("[x]  shipped", output)
+        self.assertIn("Done | 1", output)
+        self.assertIn("#memo", output)
+
+    def test_numbers_stay_stable_when_tasks_are_done(self):
+        data = {
+            "days": {
+                TODAY: [
+                    make_task("a", id="a-1"),
+                    make_task("b", done=True, id="b-1"),
+                    make_task("c", id="c-1"),
+                ]
+            },
+            "dismissed": {},
+        }
+        output = render_today(data, TODAY, plain_style())
+        self.assertIn("1  [ ]  a", output)
+        self.assertIn("3  [ ]  c", output)
+        self.assertIn("2  [x]  b", output)
+
+    def test_carry_block_is_shown(self):
+        data = {
+            "days": {
+                "2026-12-02": [
+                    make_task("loose", id="loose-1"),
+                    make_task("other", id="other-1"),
+                ]
+            },
+            "dismissed": {},
+        }
+        output = render_today(data, TODAY, plain_style())
+        self.assertIn("2 unfinished from Wed, Dec 2", output)
+        self.assertIn("c1  loose", output)
+        self.assertIn("daybook carry", output)
+        self.assertIn("daybook dismiss", output)
+
+    def test_control_characters_are_sanitized(self):
+        data = {
+            "days": {TODAY: [make_task("hello \x1b[31mred\x07\nnext", id="raw-1")]},
+            "dismissed": {},
+        }
+        output = render_today(data, TODAY, plain_style())
+        self.assertNotIn("\x1b", output)
+        self.assertNotIn("\x07", output)
+        self.assertIn("hello [31mred next", output)
+
+    def test_session_prefix_uses_slash_commands(self):
+        data = {
+            "days": {"2026-12-02": [make_task("loose", id="loose-1")]},
+            "dismissed": {},
+        }
+        output = render_today(data, TODAY, plain_style(), prefix="/")
+        self.assertIn("/carry", output)
+        self.assertIn("/dismiss", output)
+        self.assertNotIn("daybook carry", output)
+
+        empty = render_today({"days": {}, "dismissed": {}}, TODAY, plain_style(), prefix="/")
+        self.assertIn('/add "what needs doing today?"', empty)
+
+    def test_unicode_view(self):
+        data = {"days": {TODAY: [make_task("memo")]}, "dismissed": {}}
+        output = render_today(data, TODAY, Style(color=False))
+        self.assertIn("○", output)
+        self.assertFalse(output.isascii())
+
+    def test_ascii_view_is_ascii(self):
+        data = {
+            "days": {TODAY: [make_task("memo", done=True, id="memo-1")]},
+            "dismissed": {},
+        }
+        output = render_today(data, TODAY, plain_style())
+        self.assertTrue(output.isascii())
+
+
+class OtherViewsTests(unittest.TestCase):
+    def test_show_view(self):
+        data = {
+            "days": {
+                "2026-12-02": [
+                    make_task("moved", carriedTo="2026-12-03", id="moved-1"),
+                    make_task("finished", done=True, id="finished-1"),
+                ]
+            },
+            "dismissed": {},
+        }
+        output = render_show(data, "2026-12-02", plain_style())
+        self.assertIn("Wednesday, December 2, 2026", output)
+        self.assertIn("moved to Thu, Dec 3", output)
+        self.assertIn("1 of 2 done", output)
+
+    def test_empty_show_view(self):
+        output = render_show({"days": {}, "dismissed": {}}, "2026-12-02", plain_style())
+        self.assertIn("Nothing logged this day.", output)
+
+    def test_history_view(self):
+        data = {
+            "days": {
+                TODAY: [
+                    make_task("done", done=True),
+                    make_task("open"),
+                ]
+            },
+            "dismissed": {},
+        }
+        output = render_history(data, TODAY, plain_style(), weeks=26)
+        self.assertIn("History", output)
+        self.assertIn("1 day logged", output)
+        self.assertIn("Dec", output)
+        self.assertIn("All done", output)
+        self.assertTrue(output.isascii())
+
+    def test_insights_view(self):
+        data = {
+            "days": {
+                TODAY: [make_task("done", done=True), make_task("open")],
+            },
+            "dismissed": {},
+        }
+        output = render_insights(data, TODAY, plain_style())
+        self.assertIn("Insights", output)
+        self.assertIn("50%", output)
+        self.assertIn("Tasks finished by weekday", output)
+        self.assertIn("Keeps slipping", output)
+        self.assertIn("Streak", output)
+
+    def test_search_view(self):
+        data = {
+            "days": {
+                "2026-12-02": [make_task("review the deck", id="deck-1")],
+                TODAY: [make_task("deck cleanup", done=True, id="deck-2")],
+            },
+            "dismissed": {},
+        }
+        matches, total = search(data, "deck")
+        output = render_search("deck", matches, total, plain_style())
+        self.assertIn("Search", output)
+        self.assertIn('"deck"', output)
+        self.assertIn("Thu, Dec 3", output)
+        self.assertIn("Wed, Dec 2", output)
+
+    def test_search_view_empty(self):
+        output = render_search("nothing", [], 0, plain_style())
+        self.assertIn("No tasks match", output)
+
+
+class StyleTests(unittest.TestCase):
+    def test_color_codes(self):
+        style = Style(color=True, ascii=False)
+        style.truecolor = False
+        self.assertIn("\x1b[38;5;26m", style.s("x", fg="accent"))
+
+    def test_no_color(self):
+        style = Style(color=False)
+        self.assertEqual(style.s("x", fg="accent"), "x")
+
+
+if __name__ == "__main__":
+    unittest.main()
