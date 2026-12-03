@@ -428,6 +428,13 @@ class DataCommandTests(CLITestCase):
             "important", backup.read_text(encoding="utf-8")
         )
 
+    def test_rm_keeps_a_pre_rm_snapshot(self):
+        self.must("add", "important")
+        self.must("rm", "1")
+        backup = self.path.parent / "backups" / "daybook-2026-12-03-pre-rm.json"
+        self.assertTrue(backup.exists())
+        self.assertIn("important", backup.read_text(encoding="utf-8"))
+
     def test_path_prints_the_data_file(self):
         self.assertIn(str(self.path), self.must("path"))
 

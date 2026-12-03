@@ -221,6 +221,7 @@ def remove(store: Store, style: Style, refs: List[str]) -> Result:
         raise UserError("give at least one task number")
 
     today = today_key()
+    store.snapshot("pre-rm")
     with store.edit(label="rm") as data:
         tasks = day_tasks(data, today)
         if not tasks:

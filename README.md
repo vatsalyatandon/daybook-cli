@@ -155,6 +155,7 @@ print inline without ending the session.
 | --- | --- |
 | Your log | `~/.daybook/daybook.json` |
 | Daily backups (last 30) | `~/.daybook/backups/` |
+| Tagged snapshots (last 50) | `~/.daybook/backups/` |
 | Undo history (last 20 changes) | `~/.daybook/undo.json` |
 | Session input history | `~/.daybook/history` |
 
@@ -162,8 +163,11 @@ print inline without ending the session.
 - A corrupt file is never overwritten: the CLI stops, tells you where the
   backups are, and leaves the file untouched.
 - `DAYBOOK_HOME` selects another directory; `DAYBOOK_FILE` selects another file.
-- `/wipe`, `/import`, and `/restore` write a pre-change snapshot to the backup
-  folder first.
+- `/wipe`, `/rm`, `/import`, and `/restore` write a pre-change snapshot to the
+  backup folder first. Tagged snapshots have their own 50-file retention, so
+  they never push out the 30 daily backups.
+- The daily backup is taken before the first write of the day, so it still holds
+  the state from before a same-day mistake.
 
 The internal file is `{"version": 1, "days": {...}, "dismissed": {...}}`. The
 `days` and `dismissed` shape is the same one the Mac app uses, but nothing is

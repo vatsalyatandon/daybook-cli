@@ -50,6 +50,45 @@ class StoreTests(CLITestCase):
             "memo",
         )
 
+    def test_daily_backup_holds_the_state_from_before_the_first_save(self):
+        self.write_data(
+            {
+                "days": {"2026-12-02": [make_task("yesterday")]},
+                "dismissed": {},
+            }
+        )
+        self.must("add", "today")
+        self.must("add", "later")
+
+        backup = self.path.parent / "backups" / "daybook-2026-12-03.json"
+        saved = json.loads(backup.read_text(encoding="utf-8"))
+        self.assertEqual(list(saved["days"]), ["2026-12-02"])
+        self.assertEqual(saved["days"]["2026-12-02"][0]["text"], "yesterday")
+
+    def test_tagged_snapshots_do_not_push_out_daily_backups(self):
+        backups = self.path.parent / "backups"
+        backups.mkdir(parents=True)
+        for index in range(1, 31):
+            (backups / ("daybook-2026-01-%02d.json" % index)).write_text("{}")
+        for index in range(60):
+            (backups / ("daybook-2026-01-15-pre-rm-%02d.json" % index)).write_text("{}")
+
+        store = Store(self.path)
+        store.load()
+        store.data["days"]["2026-12-03"] = [make_task("memo")]
+        store.save()
+
+        daily = [
+            path for path in backups.glob("daybook-*.json")
+            if path.name.count("-") == 3
+        ]
+        tagged = [
+            path for path in backups.glob("daybook-*.json")
+            if path.name.count("-") > 3
+        ]
+        self.assertEqual(len(daily), 30)
+        self.assertEqual(len(tagged), 50)
+
     def test_backups_are_pruned_to_thirty(self):
         backups = self.path.parent / "backups"
         backups.mkdir(parents=True)

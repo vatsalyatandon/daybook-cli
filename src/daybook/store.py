@@ -20,6 +20,7 @@ import contextlib
 import copy
 import json
 import os
+import re
 import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
@@ -34,6 +35,9 @@ from .model import new_id
 
 SCHEMA_VERSION = 1
 UNDO_DEPTH = 20
+DAILY_BACKUP_RETENTION = 30
+TAGGED_BACKUP_RETENTION = 50
+DAILY_BACKUP_RE = re.compile(r"^daybook-\d{4}-\d{2}-\d{2}\.json$")
 
 # Ordered list of ``(target_version, upgrade_function)`` pairs.  Each upgrade
 # mutates a normalized data dict in place; unknown fields are always preserved.
@@ -232,22 +236,46 @@ class Store:
 
     def _save_unlocked(self) -> None:
         text = json.dumps(self.data, ensure_ascii=False, separators=(",", ":"))
+        daily = self.backup_dir / ("daybook-%s.json" % today_key())
+        daily_exists = daily.exists()
+        had_file = self.path.exists()
         try:
+            if not daily_exists and had_file:
+                # The first write of the day keeps the state from before it.
+                try:
+                    self._write_snapshot_file(daily, self.path.read_bytes())
+                except OSError:
+                    pass
             _write_atomic(self.path, text)
         except OSError as exc:
             raise StoreError(
                 "could not save %s: %s" % (self.path, exc.strerror or exc)
             ) from exc
-        self._write_backup(text)
+        if not daily_exists and not had_file:
+            try:
+                self._write_snapshot_file(daily, text.encode("utf-8"))
+            except OSError:
+                pass
+        self._prune_backups()
 
-    def _write_backup(self, text: str) -> None:
+    @staticmethod
+    def _write_snapshot_file(target: Path, payload: bytes) -> None:
+        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        fd, temporary = tempfile.mkstemp(
+            prefix=".daybook-", suffix=".tmp", dir=str(target.parent)
+        )
         try:
-            self.backup_dir.mkdir(parents=True, exist_ok=True)
-            _write_atomic(self.backup_dir / ("daybook-%s.json" % today_key()), text)
-            self._prune_backups()
+            with os.fdopen(fd, "wb") as handle:
+                handle.write(payload)
+                handle.flush()
+                os.fsync(handle.fileno())
+            with contextlib.suppress(OSError):
+                os.chmod(temporary, 0o600)
+            os.replace(temporary, target)
         except OSError:
-            # Backups are best effort.
-            pass
+            with contextlib.suppress(OSError):
+                os.unlink(temporary)
+            raise
 
     # -- undo ------------------------------------------------------------
 
@@ -306,7 +334,9 @@ class Store:
             )
         except OSError:
             return
-        for old in files[30:]:
+        daily = [item for item in files if DAILY_BACKUP_RE.match(item.name)]
+        tagged = [item for item in files if not DAILY_BACKUP_RE.match(item.name)]
+        for old in daily[DAILY_BACKUP_RETENTION:] + tagged[TAGGED_BACKUP_RETENTION:]:
             with contextlib.suppress(OSError):
                 old.unlink()
 
@@ -315,12 +345,10 @@ class Store:
         if not self.path.exists():
             return None
         try:
-            self.backup_dir.mkdir(parents=True, exist_ok=True)
+            self.backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
             suffix = "-%s" % tag if tag else ""
             target = self.backup_dir / ("daybook-%s%s.json" % (today_key(), suffix))
-            target.write_bytes(self.path.read_bytes())
-            with contextlib.suppress(OSError):
-                os.chmod(target, 0o600)
+            self._write_snapshot_file(target, self.path.read_bytes())
             self._prune_backups()
             return target
         except OSError:
