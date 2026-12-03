@@ -128,7 +128,7 @@ class OtherViewsTests(unittest.TestCase):
         output = render_show(data, "2026-12-02", plain_style())
         self.assertIn("Wednesday, December 2, 2026", output)
         self.assertIn("moved to Thu, Dec 3", output)
-        self.assertIn("1 of 2 done", output)
+        self.assertIn("1 of 1 done", output)
 
     def test_empty_show_view(self):
         output = render_show({"days": {}, "dismissed": {}}, "2026-12-02", plain_style())

@@ -121,6 +121,10 @@ marked as moved, so `/insights` can surface the ones that keep slipping.
 wipe. To untick a task, use `/undone` (or `/u`). Up to 20 changes are kept in
 `~/.daybook/undo.json`.
 
+Completion figures count each carried task once, at its latest copy. A task
+carried four times and then finished counts as one finished task, not one out of
+five.
+
 ### Views
 
 | Command | What it does |

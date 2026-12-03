@@ -86,8 +86,21 @@ def short_id(task: Dict[str, Any], tasks: List[Dict[str, Any]], minimum: int = 4
 
 
 def progress(data: Dict[str, Any], day: str) -> Tuple[int, int]:
-    tasks = day_tasks(data, day)
+    tasks = countable_tasks(day_tasks(data, day))
     return sum(1 for task in tasks if task.get("done")), len(tasks)
+
+
+def countable_tasks(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Tasks that represent themselves in totals.
+
+    A task carried forward leaves the original behind with ``carriedTo`` set;
+    its descendant is the one that counts, so sources are excluded.
+    """
+    return [
+        task
+        for task in tasks
+        if isinstance(task, dict) and not task.get("carriedTo")
+    ]
 
 
 def carry_source(

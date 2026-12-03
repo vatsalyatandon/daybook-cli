@@ -5,18 +5,19 @@ from __future__ import annotations
 from typing import Any, Dict, List, Optional, Tuple
 
 from .dates import WEEKDAYS, add_days, is_key, key_of, parse_key
-from .model import day_tasks
+from .model import countable_tasks, day_tasks
 
 
 def _done_count(tasks: List[Dict[str, Any]]) -> int:
-    return sum(1 for task in tasks if task.get("done"))
+    return sum(1 for task in countable_tasks(tasks) if task.get("done"))
 
 
 def level(tasks: List[Dict[str, Any]]) -> int:
     """Completion shade for a day: 0 (nothing) through 4 (all done)."""
-    if not tasks:
+    counted = countable_tasks(tasks)
+    if not counted:
         return 0
-    ratio = _done_count(tasks) / len(tasks)
+    ratio = _done_count(counted) / len(counted)
     if ratio >= 1:
         return 4
     if ratio >= 0.67:
@@ -34,8 +35,9 @@ def _window(data: Dict[str, Any], today: Any, days: int) -> Dict[str, Any]:
         tasks = day_tasks(data, key_of(add_days(today, -offset)))
         if tasks:
             logged += 1
-        total += len(tasks)
-        done += _done_count(tasks)
+        counted = countable_tasks(tasks)
+        total += len(counted)
+        done += _done_count(counted)
     return {
         "rate": round(done / total * 100) if total else None,
         "done": done,
