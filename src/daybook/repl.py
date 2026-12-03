@@ -77,7 +77,7 @@ HELP = [
     ("  /path", "where your data lives"),
     ("Session", None),
     ("  /clear", "clear the screen"),
-    ("  /wipe", "erase all data (asks for confirmation)"),
+    ("  /wipe", "erase all data (type 'erase' to confirm)"),
     ("  /help", "this list"),
     ("  /quit", "leave"),
 ]
@@ -323,7 +323,7 @@ class Session:
 
         elif command in ("wipe", "reset"):
             answer = self.ask("This erases everything. Type 'erase' to confirm: ")
-            if answer.strip().lower() not in ("erase", "yes", "y"):
+            if answer.strip().lower() != "erase":
                 self.write("Cancelled.")
                 return
             self.run_action(actions.wipe(self.store, self.style))

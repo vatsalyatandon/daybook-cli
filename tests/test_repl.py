@@ -187,6 +187,11 @@ class SessionTests(CLITestCase):
         self.assertEqual(len(self.tasks()), 1)
         self.assertIn("Cancelled", self.out())
 
+        session = self.make_session(ask=lambda prompt: "y")
+        session.handle_line("/wipe")
+        self.assertEqual(len(self.tasks()), 1)
+        self.assertIn("Cancelled", self.out())
+
         session = self.make_session(ask=lambda prompt: "erase")
         session.handle_line("/wipe")
         self.assertEqual(self.tasks(), [])

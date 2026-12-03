@@ -146,7 +146,7 @@ five.
 | `/restore <file>` | Replace everything from a file |
 | `/path` | Show where your data lives |
 | `/clear` | Clear the screen and redraw |
-| `/wipe` | Erase all data (asks for confirmation) |
+| `/wipe` | Erase all data (type `erase` to confirm) |
 | `/help` / `/quit` | Help / leave |
 
 Input history and Tab completion for commands come from the standard
