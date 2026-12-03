@@ -22,6 +22,7 @@ from .render import (
     Style,
     render_history,
     render_insights,
+    render_open,
     render_search,
     render_show,
     render_today,
@@ -103,6 +104,11 @@ def cmd_show(args: argparse.Namespace, store: Store, style: Style) -> int:
     except DateError as exc:
         raise UserError(str(exc)) from exc
     print(render_show(store.load(), key_of(day), style))
+    return 0
+
+
+def cmd_open(args: argparse.Namespace, store: Store, style: Style) -> int:
+    print(render_open(store.load(), today_key(), style))
     return 0
 
 
@@ -336,6 +342,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="today, yesterday, or YYYY-MM-DD (default: today)",
     )
     p.set_defaults(func=cmd_show)
+
+    p = sub.add_parser(
+        "open",
+        parents=[common],
+        help="list every unfinished task from earlier days",
+    )
+    p.set_defaults(func=cmd_open)
 
     p = sub.add_parser(
         "history", parents=[common], help="completion heatmap for recent weeks"

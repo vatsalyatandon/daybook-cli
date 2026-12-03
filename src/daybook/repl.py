@@ -18,6 +18,7 @@ from .render import (
     Style,
     render_history,
     render_insights,
+    render_open,
     render_search,
     render_show,
     render_today,
@@ -37,6 +38,7 @@ COMMANDS = [
     "/history",
     "/import",
     "/insights",
+    "/open",
     "/path",
     "/quit",
     "/restore",
@@ -61,6 +63,7 @@ HELP = [
     ("Views", None),
     ("  /today", "redraw today"),
     ("  /show [date]", "view a day"),
+    ("  /open", "every unfinished task from earlier days"),
     ("  /history [weeks]", "completion heatmap"),
     ("  /insights", "rates and habits"),
     ("  /search <text>", "search the whole log"),
@@ -244,6 +247,9 @@ class Session:
         elif command in ("show", "ls"):
             day = parse_date_arg(rest or "today")
             self.write(render_show(self.store.load(), day.isoformat(), self.style))
+
+        elif command == "open":
+            self.write(render_open(self.store.load(), today_key(), self.style))
 
         elif command in ("history", "hist"):
             weeks = 26

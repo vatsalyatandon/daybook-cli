@@ -129,6 +129,36 @@ def carry_source(
     return previous, open_tasks
 
 
+def is_open_task(task: Any) -> bool:
+    """A task that is still unfinished and has not been moved forward."""
+    return (
+        isinstance(task, dict)
+        and not task.get("done")
+        and not task.get("carriedTo")
+    )
+
+
+def open_groups(
+    data: Dict[str, Any], today: str
+) -> List[Tuple[str, List[Dict[str, Any]]]]:
+    """Every past day with unfinished, not-yet-carried tasks, newest first."""
+    days = data.get("days")
+    if not isinstance(days, dict):
+        return []
+    groups: List[Tuple[str, List[Dict[str, Any]]]] = []
+    for key in sorted(
+        (key for key in days if isinstance(key, str) and is_key(key) and key < today),
+        reverse=True,
+    ):
+        tasks = days.get(key)
+        if not isinstance(tasks, list):
+            continue
+        waiting = [task for task in tasks if is_open_task(task)]
+        if waiting:
+            groups.append((key, waiting))
+    return groups
+
+
 def carry_tasks(
     data: Dict[str, Any],
     today: str,

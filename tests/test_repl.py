@@ -115,6 +115,21 @@ class SessionTests(CLITestCase):
         self.assertEqual([task["text"] for task in self.tasks()], ["loose"])
         self.assertIn("Carried 1 task", self.out())
 
+    def test_open_lists_older_waiting_tasks(self):
+        self.write_data(
+            {
+                "days": {
+                    "2026-11-30": [make_task("ancient", id="ancient-task")],
+                    "2026-12-02": [make_task("recent", id="recent-task")],
+                },
+                "dismissed": {},
+            }
+        )
+        session = self.make_session()
+        session.handle_line("/open")
+        self.assertIn("ancient", self.out())
+        self.assertIn("recent", self.out())
+
     def test_export_import_round_trip(self):
         session = self.make_session()
         session.handle_line("keep me")

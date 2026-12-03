@@ -20,6 +20,7 @@ from .model import (
     carry_source,
     day_tasks,
     numbered_tasks,
+    open_groups,
     progress,
     short_id,
 )
@@ -300,6 +301,48 @@ def render_show(data: Dict[str, Any], day: str, style: Style) -> str:
         lines.extend(_task_lines(data, day, style, moved=True))
     else:
         lines.append(style.s("Nothing logged this day.", fg="muted"))
+    return "\n".join(lines)
+
+
+def render_open(data: Dict[str, Any], today: str, style: Style) -> str:
+    """All unfinished tasks from past days, grouped by age."""
+    marks = glyphs(style)
+    groups = open_groups(data, today)
+    total = sum(len(tasks) for _, tasks in groups)
+    lines = [
+        style.s("Open tasks", bold=True),
+        style.s(
+            "%d unfinished task%s from earlier days"
+            % (total, "" if total == 1 else "s"),
+            fg="muted",
+        ),
+        "",
+    ]
+    if not groups:
+        lines.append(style.s("  Nothing is waiting from an earlier day.", fg="muted"))
+        return "\n".join(lines)
+
+    today_date = parse_key(today)
+    flat = [task for _, tasks in groups for task in tasks]
+    for key, tasks in groups:
+        age = (today_date - parse_key(key)).days
+        heading = "%s  %s  %s" % (
+            fmt_short(parse_key(key)),
+            marks["sep"],
+            "%d day%s ago" % (age, "" if age == 1 else "s"),
+        )
+        lines.append("  " + style.s(heading, fg="ink2", bold=True))
+        for task in tasks:
+            identifier = style.s("#" + short_id(task, flat), fg="muted", dim=True)
+            lines.append("    " + task_text(task) + "  " + identifier)
+    lines.append("")
+    lines.append(
+        style.s(
+            "  daybook carry #id  %s  bring one forward   %s  daybook carry  "
+            "(latest day)" % (marks["sep"], marks["sep"]),
+            fg="muted",
+        )
+    )
     return "\n".join(lines)
 
 

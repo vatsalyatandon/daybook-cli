@@ -217,6 +217,70 @@ class CarryTests(CLITestCase):
         self.assertEqual(self.path.read_bytes(), before)
 
 
+class OpenTaskTests(CLITestCase):
+    def write_mixed_history(self):
+        self.write_data(
+            {
+                "days": {
+                    "2026-11-30": [
+                        make_task("ancient", id="ancient-task"),
+                        make_task("finished", done=True, id="finished-task"),
+                        make_task(
+                            "already moved",
+                            carriedTo="2026-12-01",
+                            id="moved-task",
+                        ),
+                    ],
+                    "2026-12-02": [make_task("recent", id="recent-task")],
+                },
+                "dismissed": {},
+            }
+        )
+
+    def test_open_view_groups_every_older_open_task(self):
+        self.write_mixed_history()
+        output = self.must("open")
+        self.assertIn("2 unfinished tasks from earlier days", output)
+        self.assertIn("3 days ago", output)
+        self.assertIn("1 day ago", output)
+        self.assertIn("ancient", output)
+        self.assertIn("recent", output)
+        self.assertNotIn("    finished", output)
+        self.assertNotIn("already moved", output)
+        self.assertLess(output.index("recent"), output.index("ancient"))
+
+    def test_carry_accepts_an_id_from_an_older_day(self):
+        self.write_mixed_history()
+        self.must("carry", "#anci")
+
+        saved = self.data()
+        self.assertEqual(
+            saved["days"]["2026-11-30"][0]["carriedTo"], self.today
+        )
+        self.assertNotIn("carriedTo", saved["days"]["2026-12-02"][0])
+        self.assertEqual([task["text"] for task in self.tasks()], ["ancient"])
+
+    def test_carry_accepts_an_id_after_the_latest_offer_was_dismissed(self):
+        self.write_data(
+            {
+                "days": {
+                    "2026-12-01": [make_task("older", id="older-task")],
+                    "2026-12-02": [make_task("newer", id="newer-task")],
+                },
+                "dismissed": {},
+            }
+        )
+        self.must("dismiss")
+        self.must("carry", "#olde")
+
+        saved = self.data()
+        self.assertEqual(
+            saved["days"]["2026-12-01"][0]["carriedTo"], self.today
+        )
+        self.assertNotIn("carriedTo", saved["days"]["2026-12-02"][0])
+        self.assertEqual([task["text"] for task in self.tasks()], ["older"])
+
+
 class DataCommandTests(CLITestCase):
     def test_show_is_read_only(self):
         self.must("add", "memo")

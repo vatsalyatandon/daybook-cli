@@ -15,6 +15,7 @@ from .model import (
     ensure_day,
     new_id,
     now_ms,
+    open_groups,
     progress,
 )
 from .render import Style, glyphs, task_text
@@ -90,16 +91,41 @@ def _resolve_refs(
     return chosen
 
 
-def _resolve_candidates(
-    candidates: List[Dict[str, Any]], refs: List[str]
-) -> List[Tuple[int, Dict[str, Any]]]:
-    cleaned = []
+def _collect_open_refs(
+    groups: List[Tuple[str, List[Dict[str, Any]]]],
+    source: Optional[Tuple[str, List[Dict[str, Any]]]],
+    refs: List[str],
+) -> List[Tuple[str, Dict[str, Any]]]:
+    """Resolve cN refs against the latest offer and #id refs across all days."""
+    latest_day = source[0] if source else None
+    latest = source[1] if source else []
+    flat = [task for _, tasks in groups for task in tasks]
+    task_days = {
+        id(task): day for day, tasks in groups for task in tasks
+    }
+    chosen: List[Tuple[str, Dict[str, Any]]] = []
+    seen = set()
+
     for ref in refs:
         value = (ref or "").strip()
         if len(value) > 1 and value[0] in ("c", "C") and value[1:].isdigit():
             value = value[1:]
-        cleaned.append(value)
-    return _resolve_refs(candidates, cleaned, label="unfinished task")
+
+        if value.isdigit():
+            if not latest:
+                raise UserError(
+                    "there are no unfinished tasks from an earlier day"
+                )
+            _, task = _resolve_refs(latest, [value], label="unfinished task")[0]
+            day = latest_day
+        else:
+            _, task = _resolve_refs(flat, [value], label="open task")[0]
+            day = task_days[id(task)]
+
+        if id(task) not in seen:
+            seen.add(id(task))
+            chosen.append((day, task))
+    return chosen
 
 
 def add(
@@ -224,18 +250,19 @@ def carry(
     marks = glyphs(style)
     data = store.load()
     source = carry_source(data, today)
-    if not source:
-        return Result(
-            [
-                style.s(
-                    "Nothing to carry. No unfinished tasks from an earlier day.",
-                    fg="muted",
-                )
-            ]
-        )
+    groups = open_groups(data, today)
 
-    previous, candidates = source
     if list_only:
+        if not source:
+            return Result(
+                [
+                    style.s(
+                        "Nothing to carry. No unfinished tasks from an earlier day.",
+                        fg="muted",
+                    )
+                ]
+            )
+        previous, candidates = source
         lines = [
             style.s(
                 "Unfinished from %s" % fmt_short(parse_key(previous)), bold=True
@@ -251,33 +278,57 @@ def carry(
         return Result(lines)
 
     if not refs or any(ref.lower() == "all" for ref in refs):
-        chosen = list(candidates)
+        if not source:
+            return Result(
+                [
+                    style.s(
+                        "Nothing to carry. No unfinished tasks from an earlier day.",
+                        fg="muted",
+                    )
+                ]
+            )
+        selected = [(source[0], task) for task in source[1]]
     else:
-        chosen = [task for _, task in _resolve_candidates(candidates, refs)]
-    chosen_ids = {str(task.get("id") or "") for task in chosen}
+        selected = _collect_open_refs(groups, source, refs)
 
     with store.edit() as data:
-        current = carry_source(data, today)
-        if not current:
-            raise UserError("there is nothing left to carry")
-        previous, waiting = current
-        picked = [
-            task for task in waiting if str(task.get("id") or "") in chosen_ids
-        ]
+        waiting = {}
+        for day, tasks in open_groups(data, today):
+            for task in tasks:
+                waiting[str(task.get("id") or "")] = (day, task)
+
+        picked: List[Tuple[str, Dict[str, Any]]] = []
+        picked_by_day: Dict[str, List[Dict[str, Any]]] = {}
+        seen = set()
+        for _, task in selected:
+            identifier = str(task.get("id") or "")
+            found = waiting.get(identifier)
+            if not found or identifier in seen:
+                continue
+            seen.add(identifier)
+            day, current = found
+            picked.append((day, current))
+            picked_by_day.setdefault(day, []).append(current)
+
         if not picked:
             raise UserError("none of those tasks are still waiting to be carried")
-        carry_tasks(data, today, previous, picked)
+        for day, tasks in picked_by_day.items():
+            carry_tasks(data, today, day, tasks)
         status = _status(style, data, today)
 
+    if len(picked_by_day) == 1:
+        source_text = fmt_short(parse_key(picked[0][0]))
+    else:
+        source_text = "%d earlier days" % len(picked_by_day)
     lines = [
         "Carried %d task%s from %s"
         % (
             len(picked),
             "" if len(picked) == 1 else "s",
-            fmt_short(parse_key(previous)),
+            source_text,
         )
     ]
-    for task in picked:
+    for _, task in picked:
         lines.append(
             "  " + style.s(marks["arrow"], fg="accent") + "  " + task_text(task)
         )

@@ -110,6 +110,7 @@ so you can keep working without re-reading the list.
 | `/edit 2 new text` | Rename |
 | `/rm 2` | Delete |
 | `/carry` / `/carry c1 c2` | Bring unfinished tasks from the last logged day |
+| `/carry #id` | Bring any task listed by `/open` to today |
 | `/dismiss` | Skip today's carryover offer |
 
 Carried tasks are tagged (`carried over`, `carried 2×`) and the original is
@@ -121,6 +122,7 @@ marked as moved, so `/insights` can surface the ones that keep slipping.
 | --- | --- |
 | `/today` | Redraw today |
 | `/show yesterday` | Any day, read-only |
+| `/open` | Every task left unfinished on an earlier day, grouped by age |
 | `/history [weeks]` | 26-week completion heatmap |
 | `/insights` | 7/30-day rates, weekday habits, streak, slipping tasks |
 | `/search deck` | Search every task you have logged |
@@ -214,9 +216,10 @@ waiting for input, so pipes and cron jobs are safe.
 | `daybook undone 2` | Untick |
 | `daybook edit 2 "new text"` | Rename |
 | `daybook rm 2` | Delete (`del`, `delete`) |
-| `daybook carry` | Bring all leftovers forward (`--list` to preview) |
+| `daybook carry` | Bring all leftovers forward (`--list` to preview, `#id` from `open`) |
 | `daybook dismiss` | Skip the carryover offer |
 | `daybook show yesterday` | View a day |
+| `daybook open` | Every unfinished task from earlier days |
 | `daybook history --weeks 12` | Heatmap |
 | `daybook search deck --open` | Search (`--open`, `--done`, `--limit`) |
 | `daybook insights` | Rates and habits |

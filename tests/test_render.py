@@ -4,6 +4,7 @@ from daybook.render import (
     Style,
     render_history,
     render_insights,
+    render_open,
     render_search,
     render_show,
     render_today,
@@ -132,6 +133,30 @@ class OtherViewsTests(unittest.TestCase):
     def test_empty_show_view(self):
         output = render_show({"days": {}, "dismissed": {}}, "2026-12-02", plain_style())
         self.assertIn("Nothing logged this day.", output)
+
+    def test_open_view(self):
+        data = {
+            "days": {
+                "2026-11-30": [
+                    make_task("ancient", id="ancient-task"),
+                    make_task("moved", carriedTo=TODAY, id="moved-task"),
+                ],
+                "2026-12-02": [make_task("recent", id="recent-task")],
+            },
+            "dismissed": {},
+        }
+        output = render_open(data, TODAY, plain_style())
+        self.assertIn("Open tasks", output)
+        self.assertIn("2 unfinished tasks", output)
+        self.assertIn("3 days ago", output)
+        self.assertIn("1 day ago", output)
+        self.assertIn("#anci", output)
+        self.assertIn("daybook carry #id", output)
+        self.assertNotIn("moved", output)
+
+    def test_empty_open_view(self):
+        output = render_open({"days": {}, "dismissed": {}}, TODAY, plain_style())
+        self.assertIn("Nothing is waiting", output)
 
     def test_history_view(self):
         data = {
