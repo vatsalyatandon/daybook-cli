@@ -75,6 +75,7 @@ cd daybook-cli
 ```bash
 mkdir -p ~/.local/bin
 ln -sf "$PWD/bin/daybook" ~/.local/bin/daybook
+ln -sf "$PWD/bin/daybook" ~/.local/bin/daybook-cli
 # make sure ~/.local/bin is on your PATH
 ```
 
@@ -83,6 +84,9 @@ ln -sf "$PWD/bin/daybook" ~/.local/bin/daybook
 ```bash
 pipx install .
 ```
+
+This installs two commands, `daybook` and `daybook-cli`; they are the same
+program. From a published package the command is `pipx install daybook-cli`.
 
 **Or with pip:**
 
