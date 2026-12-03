@@ -150,8 +150,8 @@ five.
 | `/help` / `/quit` | Help / leave |
 
 Input history and Tab completion for commands come from the standard
-`readline` module. Ctrl-C cancels the current line, Ctrl-D exits, and errors
-print inline without ending the session.
+`readline` module. Ctrl-C cancels the current line, Ctrl-D exits, and errors —
+including unexpected ones — print inline without ending the session.
 
 ## Your data
 

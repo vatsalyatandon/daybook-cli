@@ -189,6 +189,11 @@ class Session:
                 self.run_action(actions.add(self.store, self.style, text))
         except (UserError, StoreError, DateError) as exc:
             self.error(str(exc))
+        except Exception as exc:  # noqa: BLE001 - keep the session alive
+            self.error(
+                "unexpected error: %s"
+                % (str(exc) or exc.__class__.__name__)
+            )
 
     def run_action(self, result: actions.Result) -> None:
         for line in result.lines:

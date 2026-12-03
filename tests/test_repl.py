@@ -77,6 +77,18 @@ class SessionTests(CLITestCase):
         session.handle_line("/nope")
         self.assertIn("unknown command /nope", self.out())
 
+    def test_unexpected_error_does_not_end_the_session(self):
+        session = self.make_session()
+        with patch(
+            "daybook.interop.export_to", side_effect=OSError("disk on fire")
+        ):
+            session.handle_line("/export /tmp/out.json")
+        self.assertIn("unexpected error: disk on fire", self.out())
+        self.assertTrue(session.running)
+
+        session.handle_line("still working")
+        self.assertEqual(self.tasks()[0]["text"], "still working")
+
     def test_bad_reference_is_reported(self):
         session = self.make_session()
         session.handle_line("one")
