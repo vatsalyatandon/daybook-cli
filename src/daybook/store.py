@@ -18,9 +18,11 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import hashlib
 import json
 import os
 import re
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
@@ -72,8 +74,19 @@ def _clean_task(raw: Dict[str, Any]) -> Dict[str, Any]:
     return task
 
 
-def normalize_data(raw: Any) -> Dict[str, Any]:
-    """Validate and copy a Daybook-shaped object, preserving unknown fields."""
+def normalize_data(
+    raw: Any, dropped: Optional[List[Dict[str, Any]]] = None
+) -> Dict[str, Any]:
+    """Validate and copy a Daybook-shaped object, preserving unknown fields.
+
+    Entries that cannot be represented are appended to ``dropped`` (when given)
+    so the caller can quarantine them instead of losing them silently.
+    """
+
+    def note(path: str, reason: str, value: Any) -> None:
+        if dropped is not None:
+            dropped.append({"path": path, "reason": reason, "value": value})
+
     if not isinstance(raw, dict):
         raise StoreError("the data file is not a JSON object")
 
@@ -83,9 +96,25 @@ def normalize_data(raw: Any) -> Dict[str, Any]:
     raw_days = data.get("days")
     if isinstance(raw_days, dict):
         for key, value in raw_days.items():
-            if not isinstance(key, str) or not isinstance(value, list):
+            if not isinstance(key, str):
+                note("days[%r]" % (key,), "day key is not a string", value)
                 continue
-            days[key] = [_clean_task(task) for task in value if isinstance(task, dict)]
+            if not isinstance(value, list):
+                note("days[%s]" % key, "day is not a list", value)
+                continue
+            clean_tasks = []
+            for index, task in enumerate(value):
+                if isinstance(task, dict):
+                    clean_tasks.append(_clean_task(task))
+                else:
+                    note(
+                        "days[%s][%d]" % (key, index),
+                        "task is not an object",
+                        task,
+                    )
+            days[key] = clean_tasks
+    elif raw_days is not None:
+        note("days", "days is not an object", raw_days)
     data["days"] = days
 
     dismissed: Dict[str, str] = {}
@@ -94,6 +123,14 @@ def normalize_data(raw: Any) -> Dict[str, Any]:
         for key, value in raw_dismissed.items():
             if isinstance(value, str):
                 dismissed[str(key)] = value
+            else:
+                note(
+                    "dismissed[%s]" % key,
+                    "dismissal is not a string",
+                    value,
+                )
+    elif raw_dismissed is not None:
+        note("dismissed", "dismissed is not an object", raw_dismissed)
     data["dismissed"] = dismissed
 
     if not isinstance(data.get("version"), int):
@@ -139,6 +176,7 @@ class Store:
             "dismissed": {},
         }
         self._lock_path = self.path.parent / ".daybook.lock"
+        self._quarantine_warned = False
 
     @property
     def history_path(self) -> Path:
@@ -152,6 +190,39 @@ class Store:
 
     def _empty(self) -> Dict[str, Any]:
         return {"version": SCHEMA_VERSION, "days": {}, "dismissed": {}}
+
+    def _quarantine(self, dropped: List[Dict[str, Any]]) -> None:
+        """Keep malformed entries in a separate file and warn once."""
+        if self._quarantine_warned:
+            return
+        self._quarantine_warned = True
+        payload = (
+            json.dumps(
+                {"file": str(self.path), "dropped": dropped},
+                ensure_ascii=False,
+                indent=2,
+            )
+            + "\n"
+        )
+        digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()[:10]
+        target = self.path.parent / (
+            "quarantine-%s-%s.json" % (today_key(), digest)
+        )
+        count = len(dropped)
+        try:
+            _write_atomic(target, payload)
+        except OSError as exc:
+            print(
+                "daybook: ignored %d malformed entr%s (could not write "
+                "quarantine: %s)" % (count, "y" if count == 1 else "ies", exc),
+                file=sys.stderr,
+            )
+            return
+        print(
+            "daybook: ignored %d malformed entr%s; kept a copy in %s"
+            % (count, "y" if count == 1 else "ies", target),
+            file=sys.stderr,
+        )
 
     def _migrate(self, data: Dict[str, Any]) -> Dict[str, Any]:
         """Apply storage upgrades in order, after a pre-migration snapshot."""
@@ -204,7 +275,11 @@ class Store:
                 "Daily copies are in %s" % (self.path, exc.lineno, exc.colno, self.backup_dir)
             ) from exc
 
-        self.data = self._migrate(normalize_data(parsed))
+        dropped: List[Dict[str, Any]] = []
+        normalized = normalize_data(parsed, dropped)
+        if dropped:
+            self._quarantine(dropped)
+        self.data = self._migrate(normalized)
         return self.data
 
     # -- writing ---------------------------------------------------------

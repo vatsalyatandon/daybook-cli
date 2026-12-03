@@ -156,6 +156,56 @@ class StoreTests(CLITestCase):
             self.assertEqual(default_path(), home / "daybook.json")
 
 
+class QuarantineTests(CLITestCase):
+    def test_malformed_entries_are_quarantined_with_one_warning(self):
+        self.write_data(
+            {
+                "version": 1,
+                "days": {
+                    "2026-12-03": [
+                        make_task("good"),
+                        "not a task",
+                        {"text": "kept", "id": "kept-1", "done": False},
+                    ],
+                    "2026-12-02": "not a day",
+                },
+                "dismissed": {"2026-12-03": 17, "2026-12-02": "2026-12-01"},
+            }
+        )
+
+        code, _, err = self.run_cli("add", "fresh")
+        self.assertEqual(code, 0)
+        self.assertEqual(err.count("malformed"), 1)
+        self.assertIn("quarantine-", err)
+
+        quarantines = list(self.path.parent.glob("quarantine-*.json"))
+        self.assertEqual(len(quarantines), 1)
+        payload = json.loads(quarantines[0].read_text(encoding="utf-8"))
+        self.assertEqual(len(payload["dropped"]), 3)
+        self.assertEqual(
+            sorted(item["reason"] for item in payload["dropped"]),
+            [
+                "day is not a list",
+                "dismissal is not a string",
+                "task is not an object",
+            ],
+        )
+
+        saved = self.data()
+        self.assertEqual(
+            [task["text"] for task in saved["days"]["2026-12-03"]],
+            ["good", "kept", "fresh"],
+        )
+        self.assertNotIn("2026-12-02", saved["days"])
+        self.assertEqual(
+            saved["dismissed"], {"2026-12-02": "2026-12-01"}
+        )
+
+    def test_a_valid_file_produces_no_quarantine(self):
+        self.must("add", "fine")
+        self.assertFalse(list(self.path.parent.glob("quarantine-*.json")))
+
+
 class MigrationTests(CLITestCase):
     def test_ordered_migrations_are_applied_and_recorded(self):
         self.write_data(

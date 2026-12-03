@@ -162,6 +162,9 @@ print inline without ending the session.
 - Writes are atomic and private (`0600`), with a lock for safety.
 - A corrupt file is never overwritten: the CLI stops, tells you where the
   backups are, and leaves the file untouched.
+- If the file contains malformed entries, they are copied to a
+  `quarantine-YYYY-MM-DD-*.json` file in the data directory and one warning on
+  stderr names that file before the next save replaces the malformed data.
 - `DAYBOOK_HOME` selects another directory; `DAYBOOK_FILE` selects another file.
 - `/wipe`, `/rm`, `/import`, and `/restore` write a pre-change snapshot to the
   backup folder first. Tagged snapshots have their own 50-file retention, so
