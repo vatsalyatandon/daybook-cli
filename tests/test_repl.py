@@ -1,4 +1,5 @@
 import json
+import os
 import unittest
 from unittest.mock import patch
 
@@ -198,6 +199,15 @@ class SessionTests(CLITestCase):
         session.handle_line("/export -")
         payload = json.loads(self.out())
         self.assertEqual(payload["days"]["2026-12-03"][0]["text"], "memo")
+
+    def test_session_paths_expand_tilde(self):
+        home = self.dir / "home"
+        home.mkdir()
+        session = self.make_session()
+        session.handle_line("memo")
+        with patch.dict(os.environ, {"HOME": str(home)}):
+            session.handle_line("/export ~/session.json")
+        self.assertTrue((home / "session.json").exists())
 
     def test_import_without_path_uses_detected_app_data(self):
         export_path = self.dir / "app.json"

@@ -1,5 +1,7 @@
 import json
+import os
 import unittest
+from unittest.mock import patch
 
 from tests.support import CLITestCase, make_task
 
@@ -437,6 +439,18 @@ class DataCommandTests(CLITestCase):
 
     def test_path_prints_the_data_file(self):
         self.assertIn(str(self.path), self.must("path"))
+
+    def test_tilde_is_expanded_in_path_arguments(self):
+        home = self.dir / "home"
+        home.mkdir()
+        with patch.dict(os.environ, {"HOME": str(home)}):
+            self.must("add", "memo")
+            self.must("export", "~/export.json")
+            self.assertTrue((home / "export.json").exists())
+
+            self.path.unlink()
+            self.must("import", "~/export.json")
+            self.assertEqual([task["text"] for task in self.tasks()], ["memo"])
 
     def test_corrupt_file_blocks_writes(self):
         self.path.write_text("{ broken", encoding="utf-8")
