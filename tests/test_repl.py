@@ -1,4 +1,5 @@
 import json
+import os
 import unittest
 from unittest.mock import patch
 
@@ -36,6 +37,13 @@ class SessionTests(CLITestCase):
         session.handle_line("/add /literal task")
         self.assertEqual(self.tasks()[0]["text"], "/literal task")
 
+    def test_slash_commands_accept_tabs(self):
+        session = self.make_session()
+        session.handle_line("/add\ttab added")
+        self.assertEqual(self.tasks()[0]["text"], "tab added")
+        session.handle_line("/done\t1")
+        self.assertTrue(self.tasks()[0]["done"])
+
     def test_slash_done_uses_stable_numbers(self):
         session = self.make_session()
         for text in ("a", "b", "c"):
@@ -58,10 +66,36 @@ class SessionTests(CLITestCase):
         self.assertEqual(self.tasks(), [])
         self.assertIn("No tasks today", self.out())
 
+    def test_slash_undo_reverts_the_last_change(self):
+        session = self.make_session()
+        session.handle_line("temporary")
+        session.handle_line("/undo")
+        self.assertEqual(self.tasks(), [])
+        self.assertIn("Undid add", self.out())
+
+    def test_slash_undone_still_untick(self):
+        session = self.make_session()
+        session.handle_line("task")
+        session.handle_line("/done 1")
+        session.handle_line("/undone 1")
+        self.assertFalse(self.tasks()[0]["done"])
+
     def test_unknown_command_is_reported(self):
         session = self.make_session()
         session.handle_line("/nope")
         self.assertIn("unknown command /nope", self.out())
+
+    def test_unexpected_error_does_not_end_the_session(self):
+        session = self.make_session()
+        with patch(
+            "daybook.interop.export_to", side_effect=OSError("disk on fire")
+        ):
+            session.handle_line("/export /tmp/out.json")
+        self.assertIn("unexpected error: disk on fire", self.out())
+        self.assertTrue(session.running)
+
+        session.handle_line("still working")
+        self.assertEqual(self.tasks()[0]["text"], "still working")
 
     def test_bad_reference_is_reported(self):
         session = self.make_session()
@@ -115,6 +149,21 @@ class SessionTests(CLITestCase):
         self.assertEqual([task["text"] for task in self.tasks()], ["loose"])
         self.assertIn("Carried 1 task", self.out())
 
+    def test_open_lists_older_waiting_tasks(self):
+        self.write_data(
+            {
+                "days": {
+                    "2026-11-30": [make_task("ancient", id="ancient-task")],
+                    "2026-12-02": [make_task("recent", id="recent-task")],
+                },
+                "dismissed": {},
+            }
+        )
+        session = self.make_session()
+        session.handle_line("/open")
+        self.assertIn("ancient", self.out())
+        self.assertIn("recent", self.out())
+
     def test_export_import_round_trip(self):
         session = self.make_session()
         session.handle_line("keep me")
@@ -138,6 +187,11 @@ class SessionTests(CLITestCase):
         self.assertEqual(len(self.tasks()), 1)
         self.assertIn("Cancelled", self.out())
 
+        session = self.make_session(ask=lambda prompt: "y")
+        session.handle_line("/wipe")
+        self.assertEqual(len(self.tasks()), 1)
+        self.assertIn("Cancelled", self.out())
+
         session = self.make_session(ask=lambda prompt: "erase")
         session.handle_line("/wipe")
         self.assertEqual(self.tasks(), [])
@@ -150,6 +204,15 @@ class SessionTests(CLITestCase):
         session.handle_line("/export -")
         payload = json.loads(self.out())
         self.assertEqual(payload["days"]["2026-12-03"][0]["text"], "memo")
+
+    def test_session_paths_expand_tilde(self):
+        home = self.dir / "home"
+        home.mkdir()
+        session = self.make_session()
+        session.handle_line("memo")
+        with patch.dict(os.environ, {"HOME": str(home)}):
+            session.handle_line("/export ~/session.json")
+        self.assertTrue((home / "session.json").exists())
 
     def test_import_without_path_uses_detected_app_data(self):
         export_path = self.dir / "app.json"
@@ -206,6 +269,17 @@ class SessionTests(CLITestCase):
     def test_prompt_uses_ascii_glyph(self):
         session = self.make_session()
         self.assertEqual(session.prompt(), "> ")
+
+    def test_history_file_is_private_from_the_start(self):
+        from daybook import repl
+        import stat
+
+        if repl.readline is None or os.name != "posix":
+            self.skipTest("readline permissions only")
+        session = self.make_session()
+        session._save_history()
+        mode = stat.S_IMODE(session.store.history_path.stat().st_mode)
+        self.assertEqual(mode, 0o600)
 
     def test_command_completion(self):
         matches = [

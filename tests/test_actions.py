@@ -1,5 +1,7 @@
 import json
+import os
 import unittest
+from unittest.mock import patch
 
 from tests.support import CLITestCase, make_task
 
@@ -217,6 +219,166 @@ class CarryTests(CLITestCase):
         self.assertEqual(self.path.read_bytes(), before)
 
 
+class UndoTests(CLITestCase):
+    def test_undo_add(self):
+        self.must("add", "temporary")
+        output = self.must("undo")
+        self.assertIn("Undid add", output)
+        self.assertEqual(self.data()["days"], {})
+
+    def test_undo_rm_restores_the_task(self):
+        self.must("add", "a")
+        self.must("add", "b")
+        self.must("rm", "1")
+        self.must("undo")
+        self.assertEqual([task["text"] for task in self.tasks()], ["a", "b"])
+
+    def test_undo_wipe(self):
+        self.must("add", "important")
+        self.must("clear", "--yes")
+        self.must("undo")
+        self.assertEqual([task["text"] for task in self.tasks()], ["important"])
+
+    def test_undo_carry_removes_the_copy_and_the_marker(self):
+        self.write_data(
+            {
+                "days": {"2026-12-02": [make_task("loose", id="loose-1")]},
+                "dismissed": {},
+            }
+        )
+        self.must("carry")
+        self.must("undo")
+        self.assertEqual(self.tasks(), [])
+        self.assertNotIn("carriedTo", self.data()["days"]["2026-12-02"][0])
+
+    def test_undo_import(self):
+        self.must("add", "keep")
+        source = self.dir / "incoming.json"
+        source.write_text(
+            json.dumps(
+                {
+                    "days": {"2026-12-02": [make_task("new", id="new-1")]},
+                    "dismissed": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.must("import", source)
+        self.assertEqual(
+            [task["text"] for task in self.data()["days"]["2026-12-02"]],
+            ["new"],
+        )
+        self.must("undo")
+        self.assertNotIn("2026-12-02", self.data()["days"])
+
+    def test_undo_restore(self):
+        self.must("add", "current")
+        source = self.dir / "restore.json"
+        source.write_text(
+            json.dumps(
+                {
+                    "days": {"2026-12-01": [make_task("restored", id="restored-1")]},
+                    "dismissed": {},
+                }
+            ),
+            encoding="utf-8",
+        )
+        self.must("restore", source, "--yes")
+        self.must("undo")
+        self.assertEqual([task["text"] for task in self.tasks()], ["current"])
+
+    def test_undo_is_at_least_ten_levels_deep(self):
+        for index in range(12):
+            self.must("add", "task %d" % index)
+        for _ in range(12):
+            self.must("undo")
+        self.assertEqual(self.data()["days"], {})
+        code, _, err = self.run_cli("undo")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing to undo", err)
+
+    def test_undo_with_no_history_is_a_clear_error(self):
+        code, _, err = self.run_cli("undo")
+        self.assertEqual(code, 1)
+        self.assertIn("nothing to undo", err)
+
+
+class OpenTaskTests(CLITestCase):
+    def write_mixed_history(self):
+        self.write_data(
+            {
+                "days": {
+                    "2026-11-30": [
+                        make_task("ancient", id="ancient-task"),
+                        make_task("finished", done=True, id="finished-task"),
+                        make_task(
+                            "already moved",
+                            carriedTo="2026-12-01",
+                            id="moved-task",
+                        ),
+                    ],
+                    "2026-12-02": [make_task("recent", id="recent-task")],
+                },
+                "dismissed": {},
+            }
+        )
+
+    def test_open_view_groups_every_older_open_task(self):
+        self.write_mixed_history()
+        output = self.must("open")
+        self.assertIn("2 unfinished tasks from earlier days", output)
+        self.assertIn("3 days ago", output)
+        self.assertIn("1 day ago", output)
+        self.assertIn("ancient", output)
+        self.assertIn("recent", output)
+        self.assertNotIn("    finished", output)
+        self.assertNotIn("already moved", output)
+        self.assertLess(output.index("recent"), output.index("ancient"))
+
+    def test_carry_accepts_an_id_from_an_older_day(self):
+        self.write_mixed_history()
+        self.must("carry", "#anci")
+
+        saved = self.data()
+        self.assertEqual(
+            saved["days"]["2026-11-30"][0]["carriedTo"], self.today
+        )
+        self.assertNotIn("carriedTo", saved["days"]["2026-12-02"][0])
+        self.assertEqual([task["text"] for task in self.tasks()], ["ancient"])
+
+    def test_carry_accepts_an_id_after_the_latest_offer_was_dismissed(self):
+        self.write_data(
+            {
+                "days": {
+                    "2026-12-01": [make_task("older", id="older-task")],
+                    "2026-12-02": [make_task("newer", id="newer-task")],
+                },
+                "dismissed": {},
+            }
+        )
+        self.must("dismiss")
+        self.must("carry", "#olde")
+
+        saved = self.data()
+        self.assertEqual(
+            saved["days"]["2026-12-01"][0]["carriedTo"], self.today
+        )
+        self.assertNotIn("carriedTo", saved["days"]["2026-12-02"][0])
+        self.assertEqual([task["text"] for task in self.tasks()], ["older"])
+
+    def test_carrying_twice_does_not_create_duplicates(self):
+        self.write_data(
+            {
+                "days": {"2026-12-02": [make_task("loose", id="loose-1")]},
+                "dismissed": {},
+            }
+        )
+        self.must("carry")
+        output = self.must("carry")
+        self.assertIn("Nothing to carry", output)
+        self.assertEqual([task["text"] for task in self.tasks()], ["loose"])
+
+
 class DataCommandTests(CLITestCase):
     def test_show_is_read_only(self):
         self.must("add", "memo")
@@ -268,8 +430,27 @@ class DataCommandTests(CLITestCase):
             "important", backup.read_text(encoding="utf-8")
         )
 
+    def test_rm_keeps_a_pre_rm_snapshot(self):
+        self.must("add", "important")
+        self.must("rm", "1")
+        backup = self.path.parent / "backups" / "daybook-2026-12-03-pre-rm.json"
+        self.assertTrue(backup.exists())
+        self.assertIn("important", backup.read_text(encoding="utf-8"))
+
     def test_path_prints_the_data_file(self):
         self.assertIn(str(self.path), self.must("path"))
+
+    def test_tilde_is_expanded_in_path_arguments(self):
+        home = self.dir / "home"
+        home.mkdir()
+        with patch.dict(os.environ, {"HOME": str(home)}):
+            self.must("add", "memo")
+            self.must("export", "~/export.json")
+            self.assertTrue((home / "export.json").exists())
+
+            self.path.unlink()
+            self.must("import", "~/export.json")
+            self.assertEqual([task["text"] for task in self.tasks()], ["memo"])
 
     def test_corrupt_file_blocks_writes(self):
         self.path.write_text("{ broken", encoding="utf-8")

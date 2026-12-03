@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 from typing import Callable, Optional
@@ -18,12 +19,13 @@ from .render import (
     Style,
     render_history,
     render_insights,
+    render_open,
     render_search,
     render_show,
     render_today,
 )
 from .stats import search
-from .store import Store, StoreError
+from .store import Store, StoreError, ensure_private_dir
 
 COMMANDS = [
     "/add",
@@ -37,6 +39,7 @@ COMMANDS = [
     "/history",
     "/import",
     "/insights",
+    "/open",
     "/path",
     "/quit",
     "/restore",
@@ -45,6 +48,7 @@ COMMANDS = [
     "/show",
     "/today",
     "/undone",
+    "/undo",
     "/wipe",
 ]
 
@@ -56,11 +60,13 @@ HELP = [
     ("  /undone 2", "untick"),
     ("  /edit 2 new text", "rename"),
     ("  /rm 2", "delete"),
+    ("  /undo", "revert the last change"),
     ("  /carry [c1 c2]", "bring unfinished tasks forward"),
     ("  /dismiss", "skip the carryover offer"),
     ("Views", None),
     ("  /today", "redraw today"),
     ("  /show [date]", "view a day"),
+    ("  /open", "every unfinished task from earlier days"),
     ("  /history [weeks]", "completion heatmap"),
     ("  /insights", "rates and habits"),
     ("  /search <text>", "search the whole log"),
@@ -72,7 +78,7 @@ HELP = [
     ("  /path", "where your data lives"),
     ("Session", None),
     ("  /clear", "clear the screen"),
-    ("  /wipe", "erase all data (asks for confirmation)"),
+    ("  /wipe", "erase all data (type 'erase' to confirm)"),
     ("  /help", "this list"),
     ("  /quit", "leave"),
 ]
@@ -178,12 +184,21 @@ class Session:
             return
         try:
             if text.startswith("/"):
-                command, _, rest = text[1:].partition(" ")
+                parts = text[1:].split(None, 1)
+                if not parts:
+                    raise UserError("empty command. /help for commands")
+                command = parts[0]
+                rest = parts[1] if len(parts) > 1 else ""
                 self.handle_command(command.lower(), rest.strip())
             else:
                 self.run_action(actions.add(self.store, self.style, text))
         except (UserError, StoreError, DateError) as exc:
             self.error(str(exc))
+        except Exception as exc:  # noqa: BLE001 - keep the session alive
+            self.error(
+                "unexpected error: %s"
+                % (str(exc) or exc.__class__.__name__)
+            )
 
     def run_action(self, result: actions.Result) -> None:
         for line in result.lines:
@@ -220,10 +235,13 @@ class Session:
                 actions.set_done(self.store, self.style, rest.split(), True)
             )
 
-        elif command in ("undone", "undo", "u"):
+        elif command in ("undone", "u"):
             self.run_action(
                 actions.set_done(self.store, self.style, rest.split(), False)
             )
+
+        elif command == "undo":
+            self.run_action(actions.undo(self.store, self.style))
 
         elif command in ("edit", "e"):
             parts = rest.split(None, 1)
@@ -244,6 +262,9 @@ class Session:
         elif command in ("show", "ls"):
             day = parse_date_arg(rest or "today")
             self.write(render_show(self.store.load(), day.isoformat(), self.style))
+
+        elif command == "open":
+            self.write(render_open(self.store.load(), today_key(), self.style))
 
         elif command in ("history", "hist"):
             weeks = 26
@@ -303,7 +324,7 @@ class Session:
 
         elif command in ("wipe", "reset"):
             answer = self.ask("This erases everything. Type 'erase' to confirm: ")
-            if answer.strip().lower() not in ("erase", "yes", "y"):
+            if answer.strip().lower() != "erase":
                 self.write("Cancelled.")
                 return
             self.run_action(actions.wipe(self.store, self.style))
@@ -413,7 +434,15 @@ class Session:
         if readline is None:
             return
         try:
-            self.store.history_path.parent.mkdir(parents=True, exist_ok=True)
+            ensure_private_dir(self.store.history_path.parent)
+            descriptor = os.open(
+                self.store.history_path,
+                os.O_CREAT | os.O_WRONLY,
+                0o600,
+            )
+            os.close(descriptor)
+            with contextlib.suppress(OSError):
+                os.chmod(self.store.history_path, 0o600)
             readline.write_history_file(str(self.store.history_path))
             os.chmod(self.store.history_path, 0o600)
         except OSError:

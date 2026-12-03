@@ -22,6 +22,7 @@ from .render import (
     Style,
     render_history,
     render_insights,
+    render_open,
     render_search,
     render_show,
     render_today,
@@ -72,6 +73,10 @@ def cmd_undone(args: argparse.Namespace, store: Store, style: Style) -> int:
     return _print_result(actions.set_done(store, style, args.refs, False))
 
 
+def cmd_undo(args: argparse.Namespace, store: Store, style: Style) -> int:
+    return _print_result(actions.undo(store, style))
+
+
 def cmd_edit(args: argparse.Namespace, store: Store, style: Style) -> int:
     return _print_result(
         actions.edit(store, style, args.ref, " ".join(args.text))
@@ -103,6 +108,11 @@ def cmd_show(args: argparse.Namespace, store: Store, style: Style) -> int:
     except DateError as exc:
         raise UserError(str(exc)) from exc
     print(render_show(store.load(), key_of(day), style))
+    return 0
+
+
+def cmd_open(args: argparse.Namespace, store: Store, style: Style) -> int:
+    print(render_open(store.load(), today_key(), style))
     return 0
 
 
@@ -289,6 +299,13 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("refs", nargs="+", metavar="ref", help="task number or #id")
     p.set_defaults(func=cmd_undone)
 
+    p = sub.add_parser(
+        "undo",
+        parents=[common],
+        help="revert the last change (rm, wipe, restore, import, carry, ...)",
+    )
+    p.set_defaults(func=cmd_undo)
+
     p = sub.add_parser("edit", parents=[common], help="change a task's text")
     p.add_argument("ref", metavar="ref", help="task number or #id")
     p.add_argument("text", nargs="+", metavar="text", help="new text")
@@ -336,6 +353,13 @@ def build_parser() -> argparse.ArgumentParser:
         help="today, yesterday, or YYYY-MM-DD (default: today)",
     )
     p.set_defaults(func=cmd_show)
+
+    p = sub.add_parser(
+        "open",
+        parents=[common],
+        help="list every unfinished task from earlier days",
+    )
+    p.set_defaults(func=cmd_open)
 
     p = sub.add_parser(
         "history", parents=[common], help="completion heatmap for recent weeks"

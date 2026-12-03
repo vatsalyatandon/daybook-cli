@@ -1,6 +1,7 @@
 import unittest
 
 from daybook.stats import level, search, stats
+from daybook.model import progress
 
 from tests.support import make_task
 
@@ -36,6 +37,59 @@ class LevelTests(unittest.TestCase):
         self.assertEqual(
             level([make_task("a", done=True), make_task("b", done=True)]), 4
         )
+
+
+class CarryChainTests(unittest.TestCase):
+    def chain(self):
+        return {
+            "days": {
+                "2026-12-01": [
+                    make_task(
+                        "ship it",
+                        id="one",
+                        carriedTo="2026-12-02",
+                    )
+                ],
+                "2026-12-02": [
+                    make_task(
+                        "ship it",
+                        id="two",
+                        carriedFrom="2026-12-01",
+                        carriedTo="2026-12-03",
+                        carryCount=1,
+                    )
+                ],
+                "2026-12-03": [
+                    make_task(
+                        "ship it",
+                        id="three",
+                        done=True,
+                        carriedFrom="2026-12-02",
+                        carryCount=2,
+                    )
+                ],
+            },
+            "dismissed": {},
+        }
+
+    def test_window_counts_the_descendant_only(self):
+        result = stats(self.chain(), TODAY)
+        self.assertEqual(result["w7"]["total"], 1)
+        self.assertEqual(result["w7"]["done"], 1)
+        self.assertEqual(result["w7"]["rate"], 100)
+        self.assertEqual(result["w7"]["logged"], 3)
+
+    def test_heatmap_ignores_carried_sources(self):
+        data = self.chain()
+        self.assertEqual(level(data["days"]["2026-12-01"]), 0)
+        self.assertEqual(level(data["days"]["2026-12-02"]), 0)
+        self.assertEqual(level(data["days"]["2026-12-03"]), 4)
+
+    def test_progress_ignores_carried_sources(self):
+        data = self.chain()
+        self.assertEqual(progress(data, "2026-12-01"), (0, 0))
+        self.assertEqual(progress(data, "2026-12-02"), (0, 0))
+        self.assertEqual(progress(data, "2026-12-03"), (1, 1))
 
 
 class StatsTests(unittest.TestCase):

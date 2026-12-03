@@ -193,7 +193,7 @@ def merge_file(store: Store, path: str) -> ImportResult:
     added_days = 0
     added_tasks = 0
     skipped = 0
-    with store.edit() as data:
+    with store.edit(label="import") as data:
         days = data.get("days")
         if not isinstance(days, dict):
             days = {}
@@ -249,7 +249,7 @@ def restore_file(store: Store, path: str) -> RestoreResult:
     source = Path(path).expanduser()
     snapshot = store.snapshot("pre-restore")
 
-    with store.edit() as data:
+    with store.edit(label="restore") as data:
         data["days"] = payload["days"]
         data["dismissed"] = payload["dismissed"]
 

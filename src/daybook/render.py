@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import os
+import shutil
 import sys
+import unicodedata
 from typing import Any, Dict, List, Optional, Tuple
 
 from .dates import (
@@ -20,6 +22,7 @@ from .model import (
     carry_source,
     day_tasks,
     numbered_tasks,
+    open_groups,
     progress,
     short_id,
 )
@@ -120,6 +123,59 @@ def _clean_text(value: Any) -> str:
     return " ".join(cleaned.split()) or "(empty)"
 
 
+def display_width(text: str) -> int:
+    """Terminal columns used by ``text`` (CJK and emoji count as two)."""
+    width = 0
+    for character in str(text):
+        if unicodedata.combining(character):
+            continue
+        if unicodedata.category(character) in ("Mn", "Me", "Cf"):
+            continue
+        width += 2 if unicodedata.east_asian_width(character) in ("W", "F") else 1
+    return width
+
+
+def terminal_width() -> int:
+    try:
+        columns = shutil.get_terminal_size(fallback=(80, 24)).columns
+    except OSError:  # pragma: no cover - unusual terminal setups
+        columns = 80
+    return max(20, columns)
+
+
+def _wrap_text(text: str, width: Optional[int]) -> List[str]:
+    """Wrap plain text to ``width`` display columns, breaking long words."""
+    if not width or width <= 0:
+        return [text]
+    words = text.split()
+    if not words:
+        return [""]
+    lines: List[str] = []
+    current = ""
+    for word in words:
+        candidate = word if not current else current + " " + word
+        if display_width(candidate) <= width:
+            current = candidate
+            continue
+        if current:
+            lines.append(current)
+            current = ""
+        while display_width(word) > width:
+            chunk = ""
+            for character in word:
+                if chunk and display_width(chunk + character) > width:
+                    break
+                chunk += character
+            if not chunk:
+                chunk = word[0]
+            lines.append(chunk)
+            word = word[len(chunk):]
+        current = word
+    if current:
+        lines.append(current)
+    return lines or [""]
+
+
 def task_text(task: Dict[str, Any]) -> str:
     return _clean_text(task.get("text"))
 
@@ -156,15 +212,16 @@ def _task_line(
     all_tasks: List[Dict[str, Any]],
     style: Style,
     moved: bool = False,
+    width_limit: Optional[int] = None,
 ) -> str:
     marks = glyphs(style)
     done = bool(task.get("done"))
     if done:
-        mark = style.s(marks["done"], fg="accent", bold=True)
-        body = style.s(task_text(task), fg="muted", strike=True)
+        mark_plain = marks["done"]
+        mark = style.s(mark_plain, fg="accent", bold=True)
     else:
-        mark = style.s(marks["open"], fg="muted")
-        body = task_text(task)
+        mark_plain = marks["open"]
+        mark = style.s(mark_plain, fg="muted")
 
     tags: List[str] = []
     carried = _carried_tag(task, marks)
@@ -174,15 +231,43 @@ def _task_line(
         target = task.get("carriedTo")
         if is_key(target):
             tags.append("moved to %s" % fmt_short(parse_key(target)))
+    tag_plain = "".join("  [%s]" % tag for tag in tags)
     tag_text = "".join("  " + style.s("[%s]" % tag, fg="muted") for tag in tags)
-    identifier = style.s("#" + short_id(task, all_tasks), fg="muted", dim=True)
+    identifier_plain = "#" + short_id(task, all_tasks)
+    identifier = style.s(identifier_plain, fg="muted", dim=True)
 
-    number = style.s(str(index).rjust(width), fg="muted")
-    return "  %s  %s  %s%s  %s" % (number, mark, body, tag_text, identifier)
+    number_plain = str(index).rjust(width)
+    number = style.s(number_plain, fg="muted")
+    prefix_plain = "  %s  %s  " % (number_plain, mark_plain)
+    prefix = "  %s  %s  " % (number, mark)
+    continuation = " " * display_width(prefix_plain)
+
+    suffix_plain = tag_plain + "  " + identifier_plain
+    suffix = tag_text + "  " + identifier
+    available = None
+    if width_limit:
+        available = width_limit - display_width(prefix_plain) - display_width(suffix_plain)
+        if available < 8:
+            available = 8
+
+    body = task_text(task)
+    chunks = _wrap_text(body, available)
+    lines = []
+    for position, chunk in enumerate(chunks):
+        body_text = style.s(chunk, fg="muted", strike=True) if done else chunk
+        line = (prefix if position == 0 else continuation) + body_text
+        if position == len(chunks) - 1:
+            line += suffix
+        lines.append(line)
+    return "\n".join(lines)
 
 
 def _task_lines(
-    data: Dict[str, Any], day: str, style: Style, moved: bool = False
+    data: Dict[str, Any],
+    day: str,
+    style: Style,
+    moved: bool = False,
+    width_limit: Optional[int] = None,
 ) -> List[str]:
     entries = numbered_tasks(data, day)
     if not entries:
@@ -205,7 +290,17 @@ def _task_lines(
                     bold=True,
                 )
             )
-        lines.append(_task_line(task, number, width, tasks, style, moved))
+        lines.append(
+            _task_line(
+                task,
+                number,
+                width,
+                tasks,
+                style,
+                moved,
+                width_limit=width_limit,
+            )
+        )
     return lines
 
 
@@ -217,6 +312,7 @@ def render_today(
 ) -> str:
     marks = glyphs(style)
     date = parse_key(today)
+    width_limit = terminal_width()
     done, total = progress(data, today)
     lines = [style.s(fmt_long(date), bold=True)]
 
@@ -237,7 +333,7 @@ def render_today(
 
     lines.append("")
     if total:
-        lines.extend(_task_lines(data, today, style))
+        lines.extend(_task_lines(data, today, style, width_limit=width_limit))
     else:
         lines.append(
             "  "
@@ -281,6 +377,7 @@ def render_today(
 def render_show(data: Dict[str, Any], day: str, style: Style) -> str:
     marks = glyphs(style)
     date = parse_key(day)
+    width_limit = terminal_width()
     done, total = progress(data, day)
     lines = [style.s(fmt_long(date), bold=True)]
 
@@ -297,9 +394,53 @@ def render_show(data: Dict[str, Any], day: str, style: Style) -> str:
             )
         )
         lines.append("")
-        lines.extend(_task_lines(data, day, style, moved=True))
+        lines.extend(
+            _task_lines(data, day, style, moved=True, width_limit=width_limit)
+        )
     else:
         lines.append(style.s("Nothing logged this day.", fg="muted"))
+    return "\n".join(lines)
+
+
+def render_open(data: Dict[str, Any], today: str, style: Style) -> str:
+    """All unfinished tasks from past days, grouped by age."""
+    marks = glyphs(style)
+    groups = open_groups(data, today)
+    total = sum(len(tasks) for _, tasks in groups)
+    lines = [
+        style.s("Open tasks", bold=True),
+        style.s(
+            "%d unfinished task%s from earlier days"
+            % (total, "" if total == 1 else "s"),
+            fg="muted",
+        ),
+        "",
+    ]
+    if not groups:
+        lines.append(style.s("  Nothing is waiting from an earlier day.", fg="muted"))
+        return "\n".join(lines)
+
+    today_date = parse_key(today)
+    flat = [task for _, tasks in groups for task in tasks]
+    for key, tasks in groups:
+        age = (today_date - parse_key(key)).days
+        heading = "%s  %s  %s" % (
+            fmt_short(parse_key(key)),
+            marks["sep"],
+            "%d day%s ago" % (age, "" if age == 1 else "s"),
+        )
+        lines.append("  " + style.s(heading, fg="ink2", bold=True))
+        for task in tasks:
+            identifier = style.s("#" + short_id(task, flat), fg="muted", dim=True)
+            lines.append("    " + task_text(task) + "  " + identifier)
+    lines.append("")
+    lines.append(
+        style.s(
+            "  daybook carry #id  %s  bring one forward   %s  daybook carry  "
+            "(latest day)" % (marks["sep"], marks["sep"]),
+            fg="muted",
+        )
+    )
     return "\n".join(lines)
 
 

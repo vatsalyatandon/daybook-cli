@@ -86,8 +86,21 @@ def short_id(task: Dict[str, Any], tasks: List[Dict[str, Any]], minimum: int = 4
 
 
 def progress(data: Dict[str, Any], day: str) -> Tuple[int, int]:
-    tasks = day_tasks(data, day)
+    tasks = countable_tasks(day_tasks(data, day))
     return sum(1 for task in tasks if task.get("done")), len(tasks)
+
+
+def countable_tasks(tasks: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Tasks that represent themselves in totals.
+
+    A task carried forward leaves the original behind with ``carriedTo`` set;
+    its descendant is the one that counts, so sources are excluded.
+    """
+    return [
+        task
+        for task in tasks
+        if isinstance(task, dict) and not task.get("carriedTo")
+    ]
 
 
 def carry_source(
@@ -127,6 +140,36 @@ def carry_source(
     if not open_tasks:
         return None
     return previous, open_tasks
+
+
+def is_open_task(task: Any) -> bool:
+    """A task that is still unfinished and has not been moved forward."""
+    return (
+        isinstance(task, dict)
+        and not task.get("done")
+        and not task.get("carriedTo")
+    )
+
+
+def open_groups(
+    data: Dict[str, Any], today: str
+) -> List[Tuple[str, List[Dict[str, Any]]]]:
+    """Every past day with unfinished, not-yet-carried tasks, newest first."""
+    days = data.get("days")
+    if not isinstance(days, dict):
+        return []
+    groups: List[Tuple[str, List[Dict[str, Any]]]] = []
+    for key in sorted(
+        (key for key in days if isinstance(key, str) and is_key(key) and key < today),
+        reverse=True,
+    ):
+        tasks = days.get(key)
+        if not isinstance(tasks, list):
+            continue
+        waiting = [task for task in tasks if is_open_task(task)]
+        if waiting:
+            groups.append((key, waiting))
+    return groups
 
 
 def carry_tasks(

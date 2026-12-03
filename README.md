@@ -106,14 +106,24 @@ so you can keep working without re-reading the list.
 | `<text>` | Add a task and print its number |
 | `/add <text>` | Add text that starts with `/` |
 | `/done 1 3` | Tick tasks by number or `#id` |
-| `/undone 2` | Untick |
+| `/undone 2` | Untick (`/u` is a shortcut) |
+| `/undo` | Revert the last change, including rm, carry, import, restore and wipe |
 | `/edit 2 new text` | Rename |
 | `/rm 2` | Delete |
 | `/carry` / `/carry c1 c2` | Bring unfinished tasks from the last logged day |
+| `/carry #id` | Bring any task listed by `/open` to today |
 | `/dismiss` | Skip today's carryover offer |
 
 Carried tasks are tagged (`carried over`, `carried 2×`) and the original is
 marked as moved, so `/insights` can surface the ones that keep slipping.
+
+`/undo` reverts the last change — add, tick, edit, rm, carry, import, restore or
+wipe. To untick a task, use `/undone` (or `/u`). Up to 20 changes are kept in
+`~/.daybook/undo.json`.
+
+Completion figures count each carried task once, at its latest copy. A task
+carried four times and then finished counts as one finished task, not one out of
+five.
 
 ### Views
 
@@ -121,6 +131,7 @@ marked as moved, so `/insights` can surface the ones that keep slipping.
 | --- | --- |
 | `/today` | Redraw today |
 | `/show yesterday` | Any day, read-only |
+| `/open` | Every task left unfinished on an earlier day, grouped by age |
 | `/history [weeks]` | 26-week completion heatmap |
 | `/insights` | 7/30-day rates, weekday habits, streak, slipping tasks |
 | `/search deck` | Search every task you have logged |
@@ -135,12 +146,12 @@ marked as moved, so `/insights` can surface the ones that keep slipping.
 | `/restore <file>` | Replace everything from a file |
 | `/path` | Show where your data lives |
 | `/clear` | Clear the screen and redraw |
-| `/wipe` | Erase all data (asks for confirmation) |
+| `/wipe` | Erase all data (type `erase` to confirm) |
 | `/help` / `/quit` | Help / leave |
 
 Input history and Tab completion for commands come from the standard
-`readline` module. Ctrl-C cancels the current line, Ctrl-D exits, and errors
-print inline without ending the session.
+`readline` module. Ctrl-C cancels the current line, Ctrl-D exits, and errors —
+including unexpected ones — print inline without ending the session.
 
 ## Your data
 
@@ -148,14 +159,25 @@ print inline without ending the session.
 | --- | --- |
 | Your log | `~/.daybook/daybook.json` |
 | Daily backups (last 30) | `~/.daybook/backups/` |
+| Tagged snapshots (last 50) | `~/.daybook/backups/` |
+| Undo history (last 20 changes) | `~/.daybook/undo.json` |
 | Session input history | `~/.daybook/history` |
 
-- Writes are atomic and private (`0600`), with a lock for safety.
+- Writes are atomic and private (`0600`), inside a data directory created
+  `0700`; the history file is `0600` from the moment it exists. A lock guards
+  concurrent writes. If another process holds the lock for more than five
+  seconds, the command stops with a clear error instead of hanging.
 - A corrupt file is never overwritten: the CLI stops, tells you where the
   backups are, and leaves the file untouched.
+- If the file contains malformed entries, they are copied to a
+  `quarantine-YYYY-MM-DD-*.json` file in the data directory and one warning on
+  stderr names that file before the next save replaces the malformed data.
 - `DAYBOOK_HOME` selects another directory; `DAYBOOK_FILE` selects another file.
-- `/wipe`, `/import`, and `/restore` write a pre-change snapshot to the backup
-  folder first.
+- `/wipe`, `/rm`, `/import`, and `/restore` write a pre-change snapshot to the
+  backup folder first. Tagged snapshots have their own 50-file retention, so
+  they never push out the 30 daily backups.
+- The daily backup is taken before the first write of the day, so it still holds
+  the state from before a same-day mistake.
 
 The internal file is `{"version": 1, "days": {...}, "dismissed": {...}}`. The
 `days` and `dismissed` shape is the same one the Mac app uses, but nothing is
@@ -212,11 +234,13 @@ waiting for input, so pipes and cron jobs are safe.
 | `daybook add "text"` | Add a task (`-d` for already done) |
 | `daybook done 1 3` | Tick by number or `#id` |
 | `daybook undone 2` | Untick |
+| `daybook undo` | Revert the last change (up to 20 levels) |
 | `daybook edit 2 "new text"` | Rename |
 | `daybook rm 2` | Delete (`del`, `delete`) |
-| `daybook carry` | Bring all leftovers forward (`--list` to preview) |
+| `daybook carry` | Bring all leftovers forward (`--list` to preview, `#id` from `open`) |
 | `daybook dismiss` | Skip the carryover offer |
 | `daybook show yesterday` | View a day |
+| `daybook open` | Every unfinished task from earlier days |
 | `daybook history --weeks 12` | Heatmap |
 | `daybook search deck --open` | Search (`--open`, `--done`, `--limit`) |
 | `daybook insights` | Rates and habits |
@@ -231,6 +255,8 @@ waiting for input, so pipes and cron jobs are safe.
 - Color only when stdout is a terminal; respects `NO_COLOR`.
 - `--no-color` disables it explicitly.
 - `--ascii` swaps `○`, `✓`, `█` for plain ASCII.
+- Long task text wraps under its own column at the terminal width, with CJK and
+  emoji measured as two columns.
 - `--file PATH` can go before or after the command.
 - `DAYBOOK_TODAY` overrides today for tests (`YYYY-MM-DD`).
 
