@@ -270,6 +270,17 @@ class SessionTests(CLITestCase):
         session = self.make_session()
         self.assertEqual(session.prompt(), "> ")
 
+    def test_history_file_is_private_from_the_start(self):
+        from daybook import repl
+        import stat
+
+        if repl.readline is None or os.name != "posix":
+            self.skipTest("readline permissions only")
+        session = self.make_session()
+        session._save_history()
+        mode = stat.S_IMODE(session.store.history_path.stat().st_mode)
+        self.assertEqual(mode, 0o600)
+
     def test_command_completion(self):
         matches = [
             Session._complete("/d", index)

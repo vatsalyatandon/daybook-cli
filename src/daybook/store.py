@@ -142,8 +142,17 @@ def normalize_data(
     return data
 
 
+def ensure_private_dir(path: Path) -> None:
+    """Create a directory if needed and make a newly created one private."""
+    existed = path.exists()
+    path.mkdir(parents=True, exist_ok=True, mode=0o700)
+    if not existed:
+        with contextlib.suppress(OSError):
+            os.chmod(path, 0o700)
+
+
 def _write_atomic(path: Path, text: str) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
+    ensure_private_dir(path.parent)
     fd, temporary = tempfile.mkstemp(
         prefix=".daybook-", suffix=".tmp", dir=str(path.parent)
     )
@@ -344,7 +353,7 @@ class Store:
 
     @staticmethod
     def _write_snapshot_file(target: Path, payload: bytes) -> None:
-        target.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
+        ensure_private_dir(target.parent)
         fd, temporary = tempfile.mkstemp(
             prefix=".daybook-", suffix=".tmp", dir=str(target.parent)
         )
@@ -429,7 +438,7 @@ class Store:
         if not self.path.exists():
             return None
         try:
-            self.backup_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
+            ensure_private_dir(self.backup_dir)
             suffix = "-%s" % tag if tag else ""
             target = self.backup_dir / ("daybook-%s%s.json" % (today_key(), suffix))
             self._write_snapshot_file(target, self.path.read_bytes())
@@ -451,7 +460,7 @@ class Store:
             yield
             return
         try:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+            ensure_private_dir(self.path.parent)
             handle = open(self._lock_path, "a+")
         except OSError as exc:
             print(

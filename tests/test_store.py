@@ -158,6 +158,16 @@ class StoreTests(CLITestCase):
         mode = stat.S_IMODE(self.path.stat().st_mode)
         self.assertEqual(mode, 0o600)
 
+    def test_new_data_directory_is_private(self):
+        if os.name != "posix":
+            self.skipTest("POSIX permissions only")
+        path = self.dir / "nested" / "daybook.json"
+        store = Store(path)
+        store.load()
+        store.data["days"]["2026-12-03"] = [make_task("memo")]
+        store.save()
+        self.assertEqual(stat.S_IMODE(path.parent.stat().st_mode), 0o700)
+
     def test_default_path_respects_environment(self):
         target = self.dir / "elsewhere.json"
         with patch.dict(os.environ, {"DAYBOOK_FILE": str(target)}):

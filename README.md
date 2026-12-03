@@ -163,9 +163,10 @@ including unexpected ones — print inline without ending the session.
 | Undo history (last 20 changes) | `~/.daybook/undo.json` |
 | Session input history | `~/.daybook/history` |
 
-- Writes are atomic and private (`0600`), with a lock for safety. If another
-  process holds the lock for more than five seconds, the command stops with a
-  clear error instead of hanging.
+- Writes are atomic and private (`0600`), inside a data directory created
+  `0700`; the history file is `0600` from the moment it exists. A lock guards
+  concurrent writes. If another process holds the lock for more than five
+  seconds, the command stops with a clear error instead of hanging.
 - A corrupt file is never overwritten: the CLI stops, tells you where the
   backups are, and leaves the file untouched.
 - If the file contains malformed entries, they are copied to a

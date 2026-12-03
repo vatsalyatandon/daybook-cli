@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 from typing import Callable, Optional
@@ -24,7 +25,7 @@ from .render import (
     render_today,
 )
 from .stats import search
-from .store import Store, StoreError
+from .store import Store, StoreError, ensure_private_dir
 
 COMMANDS = [
     "/add",
@@ -433,7 +434,15 @@ class Session:
         if readline is None:
             return
         try:
-            self.store.history_path.parent.mkdir(parents=True, exist_ok=True)
+            ensure_private_dir(self.store.history_path.parent)
+            descriptor = os.open(
+                self.store.history_path,
+                os.O_CREAT | os.O_WRONLY,
+                0o600,
+            )
+            os.close(descriptor)
+            with contextlib.suppress(OSError):
+                os.chmod(self.store.history_path, 0o600)
             readline.write_history_file(str(self.store.history_path))
             os.chmod(self.store.history_path, 0o600)
         except OSError:
