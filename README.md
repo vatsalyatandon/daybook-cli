@@ -255,6 +255,8 @@ waiting for input, so pipes and cron jobs are safe.
 - Color only when stdout is a terminal; respects `NO_COLOR`.
 - `--no-color` disables it explicitly.
 - `--ascii` swaps `○`, `✓`, `█` for plain ASCII.
+- Long task text wraps under its own column at the terminal width, with CJK and
+  emoji measured as two columns.
 - `--file PATH` can go before or after the command.
 - `DAYBOOK_TODAY` overrides today for tests (`YYYY-MM-DD`).
 

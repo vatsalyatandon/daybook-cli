@@ -1,13 +1,17 @@
+import os
 import unittest
+from unittest.mock import patch
 
 from daybook.render import (
     Style,
+    display_width,
     render_history,
     render_insights,
     render_open,
     render_search,
     render_show,
     render_today,
+    terminal_width,
 )
 from daybook.stats import search
 
@@ -218,6 +222,57 @@ class StyleTests(unittest.TestCase):
     def test_no_color(self):
         style = Style(color=False)
         self.assertEqual(style.s("x", fg="accent"), "x")
+
+
+class WidthTests(unittest.TestCase):
+    def test_display_width_counts_wide_and_combining_characters(self):
+        self.assertEqual(display_width("abc"), 3)
+        self.assertEqual(display_width("漢字"), 4)
+        self.assertEqual(display_width("e\u0301"), 1)
+        self.assertEqual(display_width("🎉"), 2)
+
+    def test_terminal_width_uses_the_detected_size(self):
+        with patch(
+            "daybook.render.shutil.get_terminal_size",
+            return_value=os.terminal_size((123, 40)),
+        ):
+            self.assertEqual(terminal_width(), 123)
+
+    def test_long_task_wraps_under_its_own_column(self):
+        data = {
+            "days": {
+                TODAY: [
+                    make_task("alpha bravo charlie delta echo foxtrot golf hotel "
+                              "india juliet kilo lima", id="long-1")
+                ]
+            },
+            "dismissed": {},
+        }
+        with patch("daybook.render.terminal_width", return_value=50):
+            output = render_today(data, TODAY, plain_style())
+
+        lines = output.splitlines()
+        self.assertGreater(len(lines), 5)
+        task_lines = [line for line in lines if "alpha" in line or "juliet" in line]
+        self.assertGreaterEqual(len(task_lines), 2)
+        self.assertTrue(task_lines[0].startswith("  1  [ ]  alpha"))
+        self.assertTrue(task_lines[1].startswith(" " * len("  1  [ ]  ")))
+        for line in lines:
+            self.assertLessEqual(display_width(line), 50, line)
+
+    def test_cjk_task_text_stays_within_the_width(self):
+        data = {
+            "days": {
+                TODAY: [
+                    make_task("漢字 " * 12, id="cjk-1"),
+                ]
+            },
+            "dismissed": {},
+        }
+        with patch("daybook.render.terminal_width", return_value=40):
+            output = render_today(data, TODAY, plain_style())
+        for line in output.splitlines():
+            self.assertLessEqual(display_width(line), 40, line)
 
 
 if __name__ == "__main__":
