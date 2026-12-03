@@ -18,12 +18,14 @@ from __future__ import annotations
 
 import contextlib
 import copy
+import errno
 import hashlib
 import json
 import os
 import re
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Callable, Dict, Iterator, List, Optional, Tuple
 
@@ -40,6 +42,8 @@ UNDO_DEPTH = 20
 DAILY_BACKUP_RETENTION = 30
 TAGGED_BACKUP_RETENTION = 50
 DAILY_BACKUP_RE = re.compile(r"^daybook-\d{4}-\d{2}-\d{2}\.json$")
+LOCK_TIMEOUT = 5.0
+LOCK_POLL = 0.05
 
 # Ordered list of ``(target_version, upgrade_function)`` pairs.  Each upgrade
 # mutates a normalized data dict in place; unknown fields are always preserved.
@@ -439,18 +443,51 @@ class Store:
     @contextlib.contextmanager
     def _lock(self) -> Iterator[None]:
         if fcntl is None:
+            print(
+                "daybook: file locking is unavailable on this platform; "
+                "continuing without a lock.",
+                file=sys.stderr,
+            )
             yield
             return
         try:
             self.path.parent.mkdir(parents=True, exist_ok=True)
             handle = open(self._lock_path, "a+")
-        except OSError:
+        except OSError as exc:
+            print(
+                "daybook: could not open the lock file %s (%s); continuing "
+                "without a lock." % (self._lock_path, exc),
+                file=sys.stderr,
+            )
             yield
             return
         try:
-            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
-            yield
+            deadline = time.monotonic() + LOCK_TIMEOUT
+            while True:
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except OSError as exc:
+                    if exc.errno not in (
+                        errno.EACCES,
+                        errno.EAGAIN,
+                        getattr(errno, "EWOULDBLOCK", errno.EAGAIN),
+                    ):
+                        raise StoreError(
+                            "could not lock %s: %s"
+                            % (self._lock_path, exc.strerror or exc)
+                        ) from exc
+                    if time.monotonic() >= deadline:
+                        raise StoreError(
+                            "another daybook process is using %s; gave up after "
+                            "%g seconds. Nothing was changed."
+                            % (self._lock_path, LOCK_TIMEOUT)
+                        ) from exc
+                    time.sleep(LOCK_POLL)
+            try:
+                yield
+            finally:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
         finally:
-            with contextlib.suppress(OSError):
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
             handle.close()

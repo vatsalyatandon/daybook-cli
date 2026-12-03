@@ -1,7 +1,10 @@
+import errno
+import io
 import json
 import os
 import stat
 import unittest
+from contextlib import redirect_stderr
 from unittest.mock import patch
 
 from daybook.store import Store, StoreError, default_home, default_path
@@ -167,6 +170,35 @@ class StoreTests(CLITestCase):
         ):
             self.assertEqual(default_home(), home)
             self.assertEqual(default_path(), home / "daybook.json")
+
+
+class LockTests(CLITestCase):
+    def test_lock_timeout_reports_a_clear_error_without_writing(self):
+        store = Store(self.path)
+        store.load()
+        store.data["days"]["2026-12-03"] = [make_task("memo")]
+
+        busy = BlockingIOError(errno.EAGAIN, "busy")
+        with patch("daybook.store.LOCK_TIMEOUT", 0.01), patch(
+            "daybook.store.LOCK_POLL", 0.001
+        ), patch("daybook.store.fcntl.flock", side_effect=busy):
+            with self.assertRaises(StoreError) as caught:
+                store.save()
+
+        self.assertIn("gave up", str(caught.exception))
+        self.assertFalse(self.path.exists())
+
+    def test_warns_when_the_lock_file_cannot_be_opened(self):
+        store = Store(self.path)
+        store.load()
+        store.data["days"]["2026-12-03"] = [make_task("memo")]
+
+        err = io.StringIO()
+        with patch("builtins.open", side_effect=OSError("denied")), redirect_stderr(err):
+            store.save()
+
+        self.assertIn("continuing without a lock", err.getvalue())
+        self.assertEqual(self.tasks()[0]["text"], "memo")
 
 
 class QuarantineTests(CLITestCase):
