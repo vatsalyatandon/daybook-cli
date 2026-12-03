@@ -258,7 +258,12 @@ class Store:
         if not pending:
             return data
 
-        self.snapshot("pre-migration")
+        snapshot = self.snapshot("pre-migration")
+        if snapshot is None:
+            raise StoreError(
+                "could not write a pre-migration snapshot in %s; "
+                "nothing was changed." % self.backup_dir
+            )
         for version, upgrade in pending:
             upgrade(data)
             data["version"] = version

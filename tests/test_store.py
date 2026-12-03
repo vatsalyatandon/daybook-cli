@@ -319,6 +319,23 @@ class MigrationTests(CLITestCase):
         self.assertIn("newer Daybook", err)
         self.assertEqual(self.path.read_bytes(), before)
 
+    def test_migration_refuses_to_run_without_a_snapshot(self):
+        self.write_data(
+            {
+                "version": 1,
+                "days": {"2026-12-03": [make_task("memo")]},
+                "dismissed": {},
+            }
+        )
+        before = self.path.read_bytes()
+        with patch("daybook.store.SCHEMA_VERSION", 2), patch(
+            "daybook.store.MIGRATIONS", [(2, lambda data: None)]
+        ), patch("daybook.store.Store.snapshot", return_value=None):
+            with self.assertRaises(StoreError) as caught:
+                Store(self.path).load()
+        self.assertIn("pre-migration snapshot", str(caught.exception))
+        self.assertEqual(self.path.read_bytes(), before)
+
 
 if __name__ == "__main__":
     unittest.main()
